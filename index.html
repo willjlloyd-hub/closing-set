@@ -10,7 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Closing Set">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="apple-touch-icon" href="icon-180.png?v=2761a3d91401">
+<link rel="apple-touch-icon" href="icon-180.png?v=5d92240e03b2">
 <link rel="manifest" href="manifest.webmanifest">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 <style>
@@ -1065,7 +1065,7 @@ function joinDoc(v) {
 }
 function placeField() { const d = docs[docs.length - 1], on = !!(d && d.field && d.codeY !== undefined); if (!field.isConnected && $('app')) $('app').append(field); field.style.display = on ? 'block' : 'none'; if (on) Object.assign(field.style, { left: d.box[0] * SC + 'px', width: d.box[2] * SC + 'px', top: (d.box[1] + d.codeY - 4) * SC + 'px', height: 44 * SC + 'px' }); }
 // opened from a link somebody sent
-function netLink() { if (!SERVER) return; const m = /[?&]m=([A-Za-z]{4})\b/.exec(location.search); if (!m) return; try { history.replaceState(null, '', location.pathname); } catch (e) {} joinDoc(m[1].toUpperCase()); }
+function netLink() { if (!SERVER) return; const m = /[?&]m=([A-Za-z]{4})\b/.exec(location.search); if (!m) return; try { history.replaceState(null, '', location.pathname + (CLICK ? '?click' : '')); } catch (e) {} joinDoc(m[1].toUpperCase()); }
 
 /* ============================================================
    6. THE NIGHT. Turn flow, horror events, paperwork, touch.
@@ -1147,6 +1147,7 @@ const waitingOnGun = () => inHand || (press && press.s.hold);
 /* ---------- touch. There are no on-screen controls: only things you can put a finger on.
    Each object has an invisible, labelled hit area, so keyboards and screen readers work too. ---------- */
 let sel = null, inHand = null, press = null, before = 'still', lesson = null;
+const CLICK = /[?&]click\b/.test(location.search); // link option for players who can click but not hold
 const HOLD = 720, TAP = 280, IDS = Rules.IDS, docs = [];
 const say = (t, keep) => { V.say = t && G && G.net ? rv(t) : t || ''; V.said = 0; V.keep = !!keep; stripT = 0; $('cap').textContent = V.say; };
 const cards = () => { V.card = sel ? sel.card : lesson; };
@@ -1191,7 +1192,7 @@ function place() {
   now.forEach((s, i) => { let b = live.get(s.id); if (!b) { b = document.createElement('button'); b.dataset.id = s.id; b.id = 's-' + s.id; live.set(s.id, b); box.append(b); } b.setAttribute('aria-label', s.label); if (s.role) { b.setAttribute('role', s.role); b.setAttribute('aria-checked', !!s.on); } b.style.cssText = `left:${s.x * SC}px;top:${s.y * SC}px;width:${s.w * SC}px;height:${s.h * SC}px;z-index:${s.id === 'down' || s.id === 'ok' ? 0 : 1 + i}`; });
 }
 function down(id) { const s = now.find(q => q.id === id); if (!s || press || (paused && !docs.length)) return; press = { s, t: 0 }; if (s.row !== undefined) { T.row = T.press = s.row; } if (s.hold) { press.stop = Sound.hold(HOLD / 1000); vib(10); if (s.aim) V.raiseTo = 1; if (inHand && !G.pull) sign(s.aim ? 'fire' : 'face'); V.leanTo = 0.6; } }
-function up(cancel) { if (!press) return; const { s, t } = press; if (press.stop) press.stop(); press = null; T.press = -1; V.raiseTo = V.leanTo = 0; if (s.hold && inHand) sign('up'); if (cancel) return; if (s.tap && (!s.hold || t < TAP)) s.tap(); else if (s.hold && s.hint) say(s.hint); place(); }
+function up(cancel) { if (!press) return; const { s, t } = press; if (press.stop) press.stop(); press = null; T.press = -1; V.raiseTo = V.leanTo = 0; if (s.hold && inHand) sign('up'); if (cancel) return; if (CLICK && s.hold) s.hold(); else if (s.tap && (!s.hold || t < TAP)) s.tap(); else if (s.hold && s.hint) say(s.hint); place(); }
 function pressStep(dt) { press.t += dt; if (press.s.hold && press.t >= HOLD) { const f = press.s.hold; if (press.stop) press.stop(); press = null; V.leanTo = 0; vib(25); f(); place(); } }
 $('spots').addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (!b || e.button) return; e.preventDefault(); down(b.dataset.id); });
 addEventListener('pointerup', e => { let off = false; if (press && !press.s.hold) { const r = $('app').getBoundingClientRect(), x = (e.clientX - r.left) / SC, y = (e.clientY - r.top) / SC, s = press.s; off = x < s.x - 8 || y < s.y - 8 || x > s.x + s.w + 8 || y > s.y + s.h + 8; } if (mode !== 'warn' && !paused) Sound.start(); up(off); }); // iOS can park the audio engine; any touch wakes it

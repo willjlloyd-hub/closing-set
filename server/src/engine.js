@@ -9,7 +9,7 @@ const Rules = (() => {
   const TOOLS = {
     mic:   { name: 'Contact Mic', cost: 1, text: 'Tells you if the next shell is live or blank. Right 80% of the time.' },
     cue:   { name: 'Cue Point',   cost: 2, text: 'Makes your next shot the Drop. Live does 2 damage. A blank you face pays 4 Tokens.' },
-    guest: { name: 'Guest List',  cost: 3, text: 'Your rival misses their next turn.' },
+    guest: { name: 'Guest List',  cost: 4, text: 'Your rival misses their next turn.' },
     rewind:{ name: 'Rewind',      cost: 3, text: 'Puts the last spent shell back in as the next one. Both of you know what it is.' },
     black: { name: 'Blackout',    cost: 4, text: 'The next live shell fired at you misses. Lasts until the reload.' }
   };

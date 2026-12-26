@@ -10,7 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Closing Set">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="apple-touch-icon" href="icon-180.png?v=69438c614c98">
+<link rel="apple-touch-icon" href="icon-180.png?v=7b1cae45cd81">
 <link rel="manifest" href="manifest.webmanifest">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 <style>
@@ -422,7 +422,13 @@ const Sound = (() => {
     shell: on(t => { hiss(t, 0.001, 0.4, 0.045, 'bandpass', 1500, 700, 3, fx); tone('triangle', 310, 170, t, 0.001, 0.25, 0.06, fx); hiss(t, 0.001, 0.15, 0.04, 'bandpass', 2300, 2300, 4, verb); }),
     pump: on(t => { [0, 0.17].forEach((u, i) => { hiss(t + u, 0.004, 0.7, 0.09, 'bandpass', i ? 900 : 1500, i ? 1700 : 700, 1.6, fx); tone('square', i ? 190 : 260, 90, t + u, 0.001, 0.14, 0.05, fx); hiss(t + u, 0.002, 0.25, 0.08, 'bandpass', 1800, 900, 2, verb); }); }),
     slide: on(t => { hiss(t, 0.12, 0.28, 0.45, 'bandpass', 380, 900, 2.4, fx); hiss(t, 0.1, 0.1, 0.4, 'bandpass', 2400, 1700, 8, verb); }),
-    click: on(t => { hiss(t, 0.001, 0.9, 0.018, 'bandpass', 3200, 1600, 1.2, fx); tone('square', 820, 260, t, 0.001, 0.3, 0.025, fx); tone('triangle', 190, 120, t + 0.012, 0.001, 0.35, 0.05, fx); }),
+// the hammer on an empty chamber: a hard snap, a ring of metal, the spring settling. Goes past the ringing ears so it always reads
+    click: on(t => {
+      const o = gain(0.6, out);
+      hiss(t, 0.001, 2.4, 0.045, 'bandpass', 2900, 1500, 0.8, o); tone('square', 1350, 420, t, 0.001, 0.55, 0.05, o); tone('triangle', 360, 170, t, 0.001, 0.9, 0.1, o);
+      tone('sine', 2140, 2120, t, 0.001, 0.2, 0.2, o); tone('sine', 3370, 3350, t, 0.001, 0.12, 0.14, o);
+      hiss(t + 0.055, 0.001, 1.1, 0.03, 'bandpass', 2100, 1300, 1, o); tone('triangle', 250, 140, t + 0.055, 0.001, 0.4, 0.06, o); hiss(t, 0.001, 0.35, 0.05, 'bandpass', 2400, 1600, 0.8, verb);
+    }),
     // long, low, close, and not yours
     exhale: on(t => {
       const p = pan(0.45, fx), v = gain(0.5, verb);
@@ -671,7 +677,6 @@ function tag(s, x, y, o) { o = o || {}; const w = Art.width(s) + 7; x = Math.rou
 function fuses(k, x, y, w, n, max, s) { const a = ATLAS['fuse' + k], st = w / max; for (let i = 0; i < max; i++) { const X = x + st * (i + 0.5) - a[2] / 2; if (i < n) { put(g, 'fuse' + k, X, y); if (hash(i + Math.floor(clock / 90)) > 0.985) R(X + 4, y + 9, a[2] - 8, a[3] - 18, '#8a4a22'); } else put(g, 'fuse' + k + 'x', X, y); } }
 function desk(s, t) {
   put(g, 'desk', 0, D); if (HB > D + 334) R(0, D + 334, 270, H, '#0c0f0d'); const ch = G.changes, me = s.p[0], him = s.p[1];
-  if (ch.includes('tally')) { for (let i = 0; i < 4; i++) R(214 + i * 4, D + 96 + (i & 1), 1, 11, '#7d7355'); for (let i = 0; i < 9; i++) R(211 + i * 2, D + 105 - i, 2, 1, '#7d7355'); }
   if (ch.includes('photo')) { const x = 58, y = D + 14; R(x + 1, y + 2, 17, 19, '#070908'); R(x, y, 17, 19, '#c3a77c'); R(x + 2, y + 2, 13, 12, '#151816'); R(x + 6, y + 4, 1, 9, '#9b9474'); R(x + 6, y + 9, 5, 1, '#9b9474'); R(x + 10, y + 9, 1, 4, '#9b9474'); R(x + 2, y + 13, 13, 1, '#3b4437'); }
   if (ch.includes('word')) type(g, 'STAY', 52, D + 126, '#6f6a50', { worn: 9 });
   put(g, 'bank1', 81, D + 4); fuses('1', 93, D + 8, 76, him.fuses, s.max);
@@ -1094,8 +1099,8 @@ const ONCE = ['print', 'phone', 'door', 'shadow', 'finger', 'turned', 'gone', 'w
 function oddity(k) {
   if (!k) { if (rnd() < 0.3) return; k = pick(Object.keys(EVENTS).filter(e => !(ONCE.includes(e) && G.seen.includes(e)) && !(G.s.set === 2 && ['freeze', 'lone', 'turned'].includes(e)))); } if (!G.seen.includes(k)) G.seen.push(k); EVENTS[k](); saveMatch();
 }
-const CHANGES = ['tally', 'word', 'lamp', 'photo', 'print2', 'print3'];
-function change() { const l = CHANGES.filter(k => !G.changes.includes(k)); if (!l.length) { G.changes = [pick(['tally', 'photo'])]; return; } const k = pick(l); G.changes.push(k); if (k === 'print2') G.prints.push([232, 100, -1]); if (k === 'print3') G.prints.push([46, 60, 1], [70, 64, -1]); }
+const CHANGES = ['word', 'lamp', 'photo', 'print2', 'print3'];
+function change() { const l = CHANGES.filter(k => !G.changes.includes(k)); if (!l.length) { G.changes = ['photo']; return; } const k = pick(l); G.changes.push(k); if (k === 'print2') G.prints.push([232, 100, -1]); if (k === 'print3') G.prints.push([46, 60, 1], [70, 64, -1]); }
 // once per match, at a moment nobody can plan for
 
 /* ---------- one match ---------- */

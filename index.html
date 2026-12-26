@@ -10,7 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Closing Set">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="apple-touch-icon" href="icon-180.png?v=30b002866130">
+<link rel="apple-touch-icon" href="icon-180.png?v=fe82b55b3022">
 <link rel="manifest" href="manifest.webmanifest">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 <style>
@@ -1017,7 +1017,7 @@ async function netShow(e) {
   const s = G.s; if (e.k !== 'tool') signWas = '';
   if (e.k === 'load') { await loadGun(e); Net.need = e.n; return iAmAt(e.n); } if (e.k === 'tool') return useTool({ id: e.r.id }, e);
   if (e.k === 'set') {
-    if (e.wins[0] + e.wins[1] === 0) { G.changes = []; G.prints = []; } Object.assign(s, e.v); G.wins = e.wins; G.mine = G.again = false; V.raw = false; V.near = G.near = s.set === 2 ? 0.05 : 0; V.pose = 'still'; V.gun = 'desk'; V.gy = 1; sync(); say(''); const tw = TWISTS[s.set].replace(' Volker makes fewer mistakes.', '');
+    if (e.wins[0] + e.wins[1] === 0) { if (!e.v.turn) count('friend'); /* only the one who goes first says so */ G.changes = []; G.prints = []; } Object.assign(s, e.v); G.wins = e.wins; G.mine = G.again = false; V.raw = false; V.near = G.near = s.set === 2 ? 0.05 : 0; V.pose = 'still'; V.gun = 'desk'; V.gy = 1; sync(); say(''); const tw = TWISTS[s.set].replace(' Volker makes fewer mistakes.', '');
     await sheet([['h', 'Set 0' + (s.set + 1)], ['kv', 'Sets won', `You ${e.wins[0]}, rival ${e.wins[1]}`], ['kv', 'Fuses each', String(s.max)], ['kv', 'First turn', s.turn ? 'Rival' : 'You'], ...(tw ? [['gap', 4], ['p', tw]] : []), ['gap', 2]], { go: 'Tap to start.' }); await wait(400); if (s.set === 2) await peel(); V.raw = s.set === 2; return;
   }
   if (e.k === 'run') await rattle(e); else await shot(e.r.kind, e); G.wins = e.wins; if (s.setOver && !e.wins.includes(2)) await netSetEnd(s.winner === 0);
@@ -1075,6 +1075,21 @@ function placeField() { const d = docs[docs.length - 1], on = !!(d && d.field &&
 function netLink() { if (!SERVER) return; const m = /[?&]m=([A-Za-z]{4})\b/.exec(location.search); if (!m) return; try { history.replaceState(null, '', location.pathname + (CLICK ? '?click' : '')); } catch (e) {} joinDoc(m[1].toUpperCase()); }
 
 /* ============================================================
+   COUNTS. Tells the server that something happened, never who. Off if the player unticks it.
+   ============================================================ */
+const FIRST = (() => { try { return !localStorage.getItem('closing-set:v1'); } catch (e) { return true; } })();
+const PLACE = /(^|\.)itch\.(zone|io)$/.test(location.hostname) ? 'itch' : navigator.standalone || matchMedia('(display-mode:standalone)').matches ? 'home' : 'web';
+const CAME = (() => { // ?from=reddit in a link beats what the browser says
+  const said = (/[?&]from=(\w+)/.exec(location.search) || [])[1]; if (['reddit', 'youtube', 'itch', 'search', 'other'].includes(said)) return said; if (/[?&]m=/.test(location.search)) return 'friend';
+  let h = ''; try { h = new URL(document.referrer).hostname; } catch (e) {} if (!h || h === location.hostname) return 'none';
+  return /(^|\.)reddit\.com$/.test(h) ? 'reddit' : /(^|\.)(youtube\.com|youtu\.be)$/.test(h) ? 'youtube' : /(^|\.)itch\.(io|zone)$/.test(h) ? 'itch' : /(^|\.)(google|bing|duckduckgo|ecosia|yahoo)\./.test(h) ? 'search' : 'other';
+})();
+function count(what, ...more) {
+  if (!SERVER || !store.opts.stats || navigator.webdriver || navigator.globalPrivacyControl) return; // webdriver: our own tests
+  try { fetch(SERVER + '/count', { method: 'POST', body: [what, PLACE, ...more].join('|'), keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer' }).catch(() => {}); } catch (e) {}
+}
+
+/* ============================================================
    6. THE NIGHT. Turn flow, horror events, paperwork, touch.
    ============================================================ */
 const $ = id => document.getElementById(id);
@@ -1083,14 +1098,14 @@ const $ = id => document.getElementById(id);
 const KEY = 'closing-set:v1';
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const store = Object.assign({ opts: {}, level: 0, muted: false, taught: false, wins: [0, 0, 0], match: null, mic: { n: 0, ok: 0, last: [] } }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
-store.opts = Object.assign({ flash: !calm, shake: !calm, haptics: true }, store.opts);
+store.opts = Object.assign({ flash: !calm, shake: !calm, haptics: true, stats: true }, store.opts);
 if (store.match && !store.match.s.p[0].used) store.match = null; // saved under the old item rules
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} };
 delete store.opts.scares; const opt = store.opts;
 // A shot is saved the moment it is decided, then `frozen` stops the half-shown picture overwriting it.
 function saveMatch() {
   if (!G || G.tutorial || G.net) return;
-  if (!G.frozen) store.match = JSON.parse(JSON.stringify({ s: G.s, changes: G.changes, prints: G.prints, seen: G.seen, near: G.near, begun: G.begun, from: G.from }));
+  if (!G.frozen) store.match = JSON.parse(JSON.stringify({ s: G.s, changes: G.changes, prints: G.prints, seen: G.seen, near: G.near, begun: G.begun, from: G.from, best: G.best, told: G.told }));
   save();
 }
 
@@ -1315,7 +1330,8 @@ function change() { const l = CHANGES.filter(k => !G.changes.includes(k)); if (!
 function begin(saved) {
   cancelAll(); mode = 'game'; Sound.setScene('game');
   if (saved) G = Object.assign({ gate: null, pull: false, tutorial: false, from: 0 }, JSON.parse(JSON.stringify(saved)));
-  else G = { pull: false, s: Rules.newMatch((rnd() * 2 ** 31) | 0, store.level), changes: [], prints: [], seen: [], near: 0, begun: false, gate: null, tutorial: false, from: 0 };
+  else G = { pull: false, s: Rules.newMatch((rnd() * 2 ** 31) | 0, store.level), changes: [], prints: [], seen: [], near: 0, begun: false, gate: null, tutorial: false, from: 0, best: 0 };
+  if (!saved) count('start', G.s.level);
   G.s.toDrop = Math.min(G.s.toDrop, Rules.every(G.s)); // saves from before set 3 had its own Drop
   G.prints = G.prints.filter(p => p.length === 3); // saves from before the room was rebuilt
   clearStage(); V.near = G.near; layout(); sync(); play(!!saved);
@@ -1397,7 +1413,7 @@ async function rattle(ev) {
 async function shot(kind, ev) {
   if (!ev && kind === 'face' && Rules.allBlank(G.s) && !G.tutorial) return rattle();
   const s = G.s, wasDrop = s.toDrop === 1, actor = s.turn; if (kind === 'face' && actor === 1) await heFaces(wasDrop);
-  const heard = s.p[0].log.slice(), spent = s.spent.slice(), mag = s.mag.slice(), d0 = s.toDrop, KEEP = ['fuses', 'tokens', 'shield', 'skip'], shot0 = s.p.map(p => KEEP.map(k => p[k])), r = ev ? (Object.assign(s, ev.v), ev.r) : Rules.shoot(s, kind); saveMatch(); G.frozen = true; const shot1 = s.p.map(p => KEEP.map(k => p[k])), mag1 = s.mag, d1 = s.toDrop, show = q => s.p.forEach((p, i) => KEEP.forEach((k, j) => { p[k] = q[i][j]; }));
+  const heard = s.p[0].log.slice(), spent = s.spent.slice(), mag = s.mag.slice(), d0 = s.toDrop, KEEP = ['fuses', 'tokens', 'shield', 'skip'], shot0 = s.p.map(p => KEEP.map(k => p[k])), r = ev ? (Object.assign(s, ev.v), ev.r) : Rules.shoot(s, kind); saveMatch(); if (!ev && !G.tutorial && s.shots === 1) count('shot', s.level); G.frozen = true; const shot1 = s.p.map(p => KEEP.map(k => p[k])), mag1 = s.mag, d1 = s.toDrop, show = q => s.p.forEach((p, i) => KEEP.forEach((k, j) => { p[k] = q[i][j]; }));
   // hold the picture as it was until the hammer falls
   s.spent = spent; s.mag = mag; s.toDrop = d0; show(shot0);
   const byMe = r.shooter === 0; place();
@@ -1428,7 +1444,11 @@ async function shot(kind, ev) {
 const bill = (s, won) => [['h', 'Result'], ['kv', 'Set', `${s.set + 1} of 3`], ['kv', 'Shots fired', String(s.shots - (G.from || 0))], ['kv', 'Your fuses left', String(s.p[0].fuses)], ['kv', 'His fuses left', String(s.p[1].fuses)], ['rule'], ['kv', 'Sets left', String(won ? 2 - s.set : Rules.oneLife(s.level) ? 3 : 3 - s.set)], ['gap', 6], ['stamp', won ? 'Set won' : 'Set lost'], ['gap', 4]];
 async function endSet() {
   const s = G.s, won = s.winner === 0; G.mine = false; sync();
-  if (s.matchOver) { await ending(); return true; }
+  if (s.matchOver) { count('win', s.level); await ending(); return true; }
+  if (G.told !== s.shots) { // once per result, even if the game is closed on it and opened again
+    G.told = s.shots; if (!won) count('lose', s.level, s.set + 1); else if (s.set + 1 > (G.best || 0)) { G.best = s.set + 1; count('reach', s.level, s.set + 2); }
+    if (store.match) { store.match.told = G.told; store.match.best = G.best; save(); }
+  }
   if (won) { V.pose = 'low'; say(''); await wait(2000); await flick(() => { V.pose = 'stand'; }); Sound.whisper(); await wait(700); await sheet(bill(s, true), { go: 'Tap for set ' + (s.set + 2) + '.' }); Rules.nextSet(s); G.begun = false; saveMatch(); return false; }
   V.black = 1; say(''); Sound.cut(); await wait(1500); Sound.exhale(); await wait(2100); const b = bill(s, false), back = Rules.oneLife(s.level); Rules.nextSet(s); if (back) { G.changes = []; G.prints = []; } G.begun = true; G.from = s.shots; G.near = V.near = s.set === 2 ? 0.05 : 0; V.raw = s.set === 2; V.gun = 'desk'; V.gy = 1; V.aim = V.aimTo = V.roll = 0; V.blow = null; G.changes = G.changes.slice(-2); V.pose = 'still'; saveMatch(); sync(); V.black = 0; Sound.back(1.2); await wake(); await sheet(b, { go: back ? 'Back to set 1. Tap to start.' : 'Tap to replay set ' + (s.set + 1) + '.' }); return false;
 }
@@ -1440,8 +1460,9 @@ async function ending() {
 
 /* ---------- sixty seconds of teaching ---------- */
 const teach = (title, text) => { lesson = title ? { title, text, lesson: 1 } : null; cards(); if (title) $('cap').textContent = title + '. ' + text; };
-function done() { cancelAll(); store.taught = true; save(); clearStage(); G = null; if (store.match) toTitle(); else begin(); }
+function done() { count('taught'); cancelAll(); store.taught = true; save(); clearStage(); G = null; if (store.match) toTitle(); else begin(); }
 async function tutorial() {
+  count('teach');
   cancelAll(); mode = 'game'; Sound.setScene('game');
   const s = Rules.newMatch(1, 0); s.mag = [0, 1, 0, 1]; s.loaded = { live: 2, blank: 2 }; clearStage(); G = { s, pull: false, tutorial: true, changes: [], prints: [], seen: [], near: 0, begun: true, mine: true, gate: 'none', from: 0 }; V.near = 0; V.gun = 'his'; layout(); sync();
   await wait(400); await showLoad(s.loaded, false); await unstow(); await giveGun();
@@ -1463,11 +1484,11 @@ function menu(i) {
 }
 
 /* ---------- start ---------- */
-Sound.mute(store.muted);
+Sound.mute(store.muted); count('open', CAME, FIRST ? 'new' : 'back');
 { const p = document.createElement('div'); p.style.cssText = 'position:fixed;visibility:hidden;height:env(safe-area-inset-top,0px)'; document.body.append(p); sat = p.offsetHeight; p.style.height = 'env(safe-area-inset-bottom,0px)'; sab = p.offsetHeight; p.remove(); }
 Art.ready.then(() => {
   Art.makeShells(); const sw = (k, label) => ({ id: k, label, tick: () => opt[k], fn: () => { opt[k] = !opt[k]; save(); } }); layout();
-  open({ items: () => [['h', 'Warning'], ['p', 'Horror game. Guns pointed at people, sudden loud noise and whispering. No gore.'], ['gap', 5], ['p', 'FLASHING AND FLICKERING LIGHT. If you are sensitive to it, untick Flashing. Nothing flashes until you continue.', '#742925'], ['gap', 3], ['cols', [sw('flash', 'Flashing'), sw('shake', 'Screen shake')]], ['cols', [sw('haptics', 'Haptics')]], ['row', { id: 'enter', label: 'Continue', fn: () => { Sound.start(); docs.length = 0; last = performance.now(); toTitle(); netLink(); } }]] });
+  open({ items: () => [['h', 'Warning'], ['p', 'Horror game. Guns pointed at people, sudden loud noise and whispering. No gore.'], ['gap', 5], ['p', 'FLASHING AND FLICKERING LIGHT. If you are sensitive to it, untick Flashing. Nothing flashes until you continue.', '#742925'], ['gap', 3], ['cols', [sw('flash', 'Flashing'), sw('shake', 'Screen shake')]], ['cols', [sw('haptics', 'Haptics'), ...(SERVER ? [sw('stats', 'Share play counts')] : [])]], ['row', { id: 'enter', label: 'Continue', fn: () => { Sound.start(); docs.length = 0; last = performance.now(); count('enter'); toTitle(); netLink(); } }]] });
   requestAnimationFrame(t => { last = t; frame(t); });
 });
 }

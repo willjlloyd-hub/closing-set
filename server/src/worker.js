@@ -3,6 +3,7 @@
 // plus only what that player is allowed to know. Seat 0 made the match, seat 1 joined it. Each phone sees itself as side 0.
 import { DurableObject } from 'cloudflare:workers';
 import { Rules } from './engine.js';
+import { add, all, fits, page } from './counter.js';
 
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ', PROTOCOL = 1, WINS = 2;
 const TURN = 60e3, TIME = { set: 30e3, load: 18e3, tool: 5e3, shot: 13e3, run: 18e3 };   // a turn, plus what the phone needs to show each thing first
@@ -10,13 +11,20 @@ const AWAY = 45e3, KEEP = 3 * 864e5, UNUSED = 864e5, DONE = 36e5, LOG = 40;
 const SIGNS = ['up', 'down', 'fire', 'face', 'tool'];
 const dice = () => crypto.getRandomValues(new Int32Array(1))[0];
 
+const counter = env => env.ROOMS.get(env.ROOMS.idFromName('#counts')); // not a code, so never a match
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), from = req.headers.get('Origin') || '', ok = env.ORIGINS.split(',').includes(from);
     const head = { 'Access-Control-Allow-Origin': ok ? from : 'null', 'Vary': 'Origin', 'Cache-Control': 'no-store' };
     if (url.pathname === '/') return new Response('Closing Set server is running.', { headers: head });
+    if (url.pathname === '/stats' && env.STATS_KEY && url.searchParams.get('k') === env.STATS_KEY) return new Response(page(await counter(env).tallies()), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
     if (!ok) return new Response('Not from here.', { status: 403, headers: head });
     if (req.method === 'OPTIONS') return new Response(null, { headers: head });
+    if (url.pathname === '/count' && req.method === 'POST') {
+      const what = +req.headers.get('Content-Length') > 60 ? '' : (await req.text()).slice(0, 60); if (!fits(what)) return new Response('Bad.', { status: 400, headers: head });
+      await counter(env).tally(what); return new Response(null, { status: 204, headers: head });
+    }
     if (url.pathname === '/new' && req.method === 'POST') {
       for (let i = 0; i < 8; i++) {
         const code = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => LETTERS[n % 20]).join('');
@@ -36,6 +44,8 @@ export class Room extends DurableObject {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));   // answered without waking the room
     ctx.blockConcurrencyWhile(async () => { this.m = await ctx.storage.get('m') || null; });
   }
+  tally(what) { add(this.ctx.storage.sql, what); }
+  tallies() { return all(this.ctx.storage.sql); }
   async make(code) {
     if (this.m) return false;
     this.m = { code, keys: [null, null], s: null, wins: [0, 0], first: 0, n: 0, out: [[], []], due: 0, end: Date.now() + UNUSED, over: false, again: [false, false], left: false };

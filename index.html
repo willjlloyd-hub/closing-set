@@ -10,7 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Closing Set">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="apple-touch-icon" href="icon-180.png?v=a01735400647">
+<link rel="apple-touch-icon" href="icon-180.png?v=30b002866130">
 <link rel="manifest" href="manifest.webmanifest">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 <style>
@@ -1053,7 +1053,10 @@ function friendDoc() {
   open({ items: () => [['h', 'Play a friend'], ['p', 'First to win 2 sets. 60 seconds a turn. Your rival sees you as Volker.'], ['gap', 3], ...(store.net ? [row_('back', 'Return', () => { docs.length = 0; lobby(); netJoin(store.net.code, store.net.key, true); }, 'Match ' + store.net.code)] : []), row_('host', 'New match', host, 'Get a code to send'), row_('join', 'Enter code', () => joinDoc('')), ['row', { id: 'close', label: 'Back', fn: shut }, 1]] });
 }
 function lobby() { // the wait before the other one sits down
-  Net.lobby = true; let sent = ''; const url = () => location.origin + location.pathname.replace(/index\.html$/, '') + '?m=' + Net.code, send = async () => { const text = `Play me at Closing Set. Code: ${Net.code}`; try { if (navigator.share) await navigator.share({ text, url: url() }); else { await navigator.clipboard.writeText(text + ' ' + url()); sent = 'Copied.'; refit(); } } catch (e) {} };
+  Net.lobby = true; let sent = ''; const url = () => location.origin + location.pathname.replace(/index\.html$/, '') + '?m=' + Net.code, send = async () => { // inside somebody else's page (itch.io) sharing and copying may be forbidden, and a link to the frame is no use
+    const framed = window !== window.top, text = `Play me at Closing Set. Code: ${Net.code}`, say_ = t => { sent = t; refit(); };
+    if (navigator.share) try { return await navigator.share(framed ? { text } : { text, url: url() }); } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(framed ? text : text + ' ' + url()); say_('Copied.'); } catch (e) { say_('Send them the 4 letters above.'); } };
   open({ items: () => Net.open && !Net.full ? [['h', 'Your code'], ['code', () => Net.code], ['gap', 4], ['p', 'Your friend opens the game, then: New game, Play a friend, Enter code.'], ['gap', 3], ['p', sent || 'Waiting for them. Keep this open.', '#742925'], ['gap', 2], row_('send', 'Send code', send), row_('cancel', 'Cancel', () => { const n = tell({ t: 'leave' }); if (n) store.net = null; save(); Net.lobby = false; const w = Net.ws; if (w) { w.onclose = null; Net.ws = null; setTimeout(() => w.close(), 300); } netStop(); docs.length = 0; place(); })] : [['h', 'Friend match'], ['p', 'Connecting.'], ['gap', 3], ['row', { id: 'cancel', label: 'Cancel', fn: () => { Net.lobby = false; netStop(); docs.length = 0; place(); } }, 1]] });
 }
 async function host() {

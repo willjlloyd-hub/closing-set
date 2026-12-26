@@ -109,6 +109,7 @@ export class Room extends DurableObject {
     }
     if (k < 0) return ws.close(4000, 'who');
     if (q.t === 'sig') { const now = Date.now(); if (!SIGNS.includes(q.k) || !m.s || m.over || m.s.turn !== k || now - (this.sigAt || 0) < 90) return; this.sigAt = now; this.send(1 - k, { t: 'sig', k: q.k }); return; }
+    if (q.t === 'at') { if (Number.isInteger(q.n) && q.n >= 0) this.send(1 - k, { t: 'at', n: q.n }); return; } // how far that phone has got, for the other one's "waiting" note
     if (q.t === 'act') { // n: the last thing that phone had seen. An old one is a repeat, already dealt with
       if (!m.s || m.over || m.s.turn !== k || q.n !== m.n || !q.a) return; const from = m.n; if (!this.play(q.a)) return ws.send(JSON.stringify({ t: 'all', n: m.n, v: this.view(k), wins: [m.wins[k], m.wins[1 - k]], over: m.over, left: Math.max(0, m.due - Date.now()) }));
       if (!m.over) m.end = Date.now() + KEEP; this.flush(from); return this.save();

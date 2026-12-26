@@ -10,7 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Closing Set">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="apple-touch-icon" href="icon-180.png?v=5d92240e03b2">
+<link rel="apple-touch-icon" href="icon-180.png?v=6e5f10504977">
 <link rel="manifest" href="manifest.webmanifest">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 <style>
@@ -45,7 +45,7 @@ const Rules = (() => {
     mic:   { name: 'Contact Mic', cost: 1, text: 'Tells you if the next shell is live or blank. Right 80% of the time.' },
     cue:   { name: 'Cue Point',   cost: 2, text: 'Makes your next shot the Drop. Live does 2 damage. A blank you face pays 4 Tokens.' },
     guest: { name: 'Guest List',  cost: 3, text: 'Your rival misses their next turn.' },
-    rewind:{ name: 'Rewind',      cost: 2, text: 'Puts the last spent shell back in as the next one. Both of you know what it is.' },
+    rewind:{ name: 'Rewind',      cost: 3, text: 'Puts the last spent shell back in as the next one. Both of you know what it is.' },
     black: { name: 'Blackout',    cost: 4, text: 'The next live shell fired at you misses. Lasts until the reload.' }
   };
   const SET_FUSES = [4, 5, 6];
@@ -954,13 +954,15 @@ function drawItem() { const i = A.item; if (!i) return; const x = i.x, y = D + i
    Things that happened arrive as events and are played out one at a time, each phone at its own pace.
    ============================================================ */
 const SERVER = 'https://closing-set.closing-set.workers.dev'; // set by build.js from server/address.txt. Empty: no friend matches in this copy
-const Net = { ws: null, code: null, key: null, n: -1, q: [], hook: null, due: 0, rival: true, watch: false, open: false, shown: 0, pend: null, fails: 0, again: 0, left: false, over: false, ping: 0, told: '' };
+const Net = { ws: null, code: null, key: null, n: -1, q: [], hook: null, due: 0, rival: true, watch: false, open: false, shown: 0, pend: null, fails: 0, again: 0, left: false, over: false, ping: 0, told: '', at: 0, his: null, need: 0 };
+// each phone says which event it has finished with. need: the last load tapped through here. his: null until they say (an older copy never does)
+const iAmAt = n => { Net.at = n; tell({ t: 'at', n }); }, behind = () => Net.his !== null && Net.his < Net.need, WAITING = 'Waiting for other player.';
 const rv = t => t.replace(/Volker/g, (m, i) => i === 0 || /[.] $/.test(t.slice(0, i)) ? 'Your rival' : 'your rival').replace(/\bhis next\b/g, 'their next').replace(/\bhis turn\b/g, 'their turn');
 const arrived = () => new Promise(r => { if (Net.q.length) r(); else Net.hook = r; });
 const tell = o => { if (Net.ws && Net.ws.readyState === 1 && Net.open) { Net.ws.send(JSON.stringify(o)); return true; } return false; };
 const netStop = () => { clearTimeout(Net.retry); clearInterval(Net.beat); const w = Net.ws; Object.assign(Net, { ws: null, code: null, q: [], hook: null, watch: false, open: false, pend: null, over: false }); if (w) { w.onclose = w.onmessage = w.onopen = null; w.close(); } };
 function netJoin(code, key, back) {
-  netStop(); Object.assign(Net, { code, key, back, n: -1, full: true, rival: true, fails: 0, again: 0, left: false, told: '', due: 0 }); store.net = { code, key }; save(); dial();
+  netStop(); Object.assign(Net, { code, key, back, n: -1, full: true, rival: true, fails: 0, again: 0, left: false, told: '', due: 0, at: 0, his: null, need: 0 }); store.net = { code, key }; save(); dial();
 }
 function dial() {
   clearTimeout(Net.retry); clearInterval(Net.beat); const old = Net.ws; if (old) { old.onclose = old.onmessage = null; old.close(); } Net.open = false; if (!Net.code) return;
@@ -981,13 +983,14 @@ function netGot(m) {
   if (m.t === 'no') return netFail(m.why);
   if (m.t === 'hi') { Net.open = true; Net.fails = 0; Net.full = m.full; if (m.full) { Net.back = true; Net.rival = m.on; } if (Net.lobby) refit(); return; }
   if (m.left !== undefined) Net.due = m.left ? performance.now() + m.left : 0;
-  if (m.t === 'rival') { Net.rival = m.on; return; }
+  if (m.t === 'rival') { Net.rival = m.on; if (m.on) iAmAt(Net.at); return; }
+  if (m.t === 'at') { Net.his = m.n; return; }
   if (m.t === 'time') { if (Net.pend && Net.pend.n === Net.n) tell(Net.pend); return; }
   if (m.t === 'sig') return netSign(m.k);
   if (m.t === 'again') { Net.again |= 2; return refit(); }
   if (m.t === 'gone') { Net.left = true; store.net = null; save(); if (!Net.over) netFail('left'); else refit(); return; }
   if (m.t === 'all') { Net.n = m.n; Net.q = []; Net.pend = null; const f = () => beginNet(m.v, m.wins, true); if (mode === 'game') { paused = false; f(); } else netEnter(f); return; }
-  if (m.t !== 'ev') return; Net.n = m.n; Net.q.push(m); Net.pend = null; if (mode !== 'game') { if (m.n === 1) netEnter(() => beginNet(m.v, m.wins, false)); return; }
+  if (m.t !== 'ev') return; if (Net.n < 1) iAmAt(Net.at); Net.n = m.n; Net.q.push(m); Net.pend = null; if (mode !== 'game') { if (m.n === 1) netEnter(() => beginNet(m.v, m.wins, false)); return; }
   const h = Net.hook; Net.hook = null; if (h) h();
 }
 function netEnter(f) { Net.lobby = false; docs.length = 0; mode === 'title' && V.tear ? 0 : depart(f); }
@@ -1001,7 +1004,8 @@ function beginNet(v, wins, resumed) {
   G = { net: true, s: JSON.parse(JSON.stringify(v)), wins, pull: false, tutorial: false, changes: [], prints: [], seen: [], near: v.set === 2 ? 0.05 : 0, begun: true, gate: null, from: 0, mine: false, again: false }; V.near = G.near; V.raw = resumed && v.set === 2; layout(); sync(); netLoop(resumed);
 }
 async function netLoop(resumed) {
-  if (resumed && G.s.mag.length && !G.s.setOver) { V.gy = G.s.turn; await showLoad(G.s.loaded, true); }
+  if (resumed && G.s.mag.length && !G.s.setOver) { V.gy = G.s.turn; iAmAt(0); await showLoad(G.s.loaded, true); }
+  if (resumed) { Net.need = 0; iAmAt(Net.n - Net.q.length); }
   for (;;) {
     if (Net.q.length > 4) { const e = Net.q[Net.q.length - 1]; Net.q = []; return beginNet(e.v, e.wins, true); } // too far behind to act it all out
     const s = G.s, e = Net.q.shift(); if (e) { await netShow(e); continue; }
@@ -1011,7 +1015,7 @@ async function netLoop(resumed) {
 }
 async function netShow(e) {
   const s = G.s; if (e.k !== 'tool') signWas = '';
-  if (e.k === 'load') return loadGun(e); if (e.k === 'tool') return useTool({ id: e.r.id }, e);
+  if (e.k === 'load') { await loadGun(e); Net.need = e.n; return iAmAt(e.n); } if (e.k === 'tool') return useTool({ id: e.r.id }, e);
   if (e.k === 'set') {
     if (e.wins[0] + e.wins[1] === 0) { G.changes = []; G.prints = []; } Object.assign(s, e.v); G.wins = e.wins; G.mine = G.again = false; V.raw = false; V.near = G.near = s.set === 2 ? 0.05 : 0; V.pose = 'still'; V.gun = 'desk'; V.gy = 1; sync(); say(''); const tw = TWISTS[s.set].replace(' Volker makes fewer mistakes.', '');
     await sheet([['h', 'Set 0' + (s.set + 1)], ['kv', 'Sets won', `You ${e.wins[0]}, rival ${e.wins[1]}`], ['kv', 'Fuses each', String(s.max)], ['kv', 'First turn', s.turn ? 'Rival' : 'You'], ...(tw ? [['gap', 4], ['p', tw]] : []), ['gap', 2]], { go: 'Tap to start.' }); await wait(400); if (s.set === 2) await peel(); V.raw = s.set === 2; return;
@@ -1027,10 +1031,10 @@ async function netTurn() {
   if (!a) { waiting = null; up(true); if (inHand) { inHand = null; V.aimTo = 0; } unsel(); say('Out of time.'); place(); await wait(900); G.mine = false; return; }
   if (a.do !== 'use') { G.mine = false; say(''); } Net.pend = { t: 'act', n: Net.n, a }; tell(Net.pend); await arrived();
 }
-async function netWatch() { G.mine = false; if (!G.again) { G.again = true; say("Volker's turn.", true); await takeGun(); await move('still'); } if (Net.q.length) return; sync(); Net.watch = true; await arrived(); Net.watch = false; if (V.pose !== 'over') V.pose = 'still'; }
+async function netWatch() { G.mine = false; if (!G.again) { G.again = true; if (behind()) { say(WAITING, true); Net.told = 'wait'; } else say("Volker's turn.", true); await takeGun(); await move('still'); } if (Net.q.length) return; sync(); Net.watch = true; await arrived(); Net.watch = false; if (V.pose !== 'over') V.pose = 'still'; }
 async function netOver() {
   const won = G.wins[0] > G.wins[1]; Net.over = true; Net.due = 0; say(''); sync(); if (won) { V.pose = 'low'; await wait(1800); } else { V.black = 1; Sound.cut(); await wait(1500); Sound.exhale(); await wait(1500); V.pose = 'over'; V.gun = 'his'; V.aim = V.aimTo = V.roll = 0; V.black = 0; Sound.back(1.2); await wake(); await wait(700); }
-  open({ items: () => [['h', won ? 'You win' : 'You lose'], ['kv', 'Sets won', `You ${G.wins[0]}, rival ${G.wins[1]}`], ['kv', 'Shots fired', String(G.s.shots)], ['gap', 4], ['p', Net.left ? 'Your rival has left.' : Net.again === 1 ? 'Waiting for your rival.' : Net.again === 2 ? 'Your rival wants a rematch.' : 'Play again?'], ['gap', 3], ...(Net.left || Net.again & 1 ? [] : [['row', { id: 'again', label: 'Rematch', fn: () => { if (tell({ t: 'again' })) { Net.again |= 1; refit(); } } }]]), ['row', { id: 'leave', label: 'Leave', fn: netLeave }]] });
+  open({ items: () => [['h', won ? 'You win' : 'You lose'], ['kv', 'Sets won', `You ${G.wins[0]}, rival ${G.wins[1]}`], ['kv', 'Shots fired', String(G.s.shots)], ['gap', 4], ['p', Net.left ? 'Your rival has left.' : Net.again === 1 ? WAITING : Net.again === 2 ? 'Your rival wants a rematch.' : 'Play again?'], ['gap', 3], ...(Net.left || Net.again & 1 ? [] : [['row', { id: 'again', label: 'Rematch', fn: () => { if (tell({ t: 'again' })) { Net.again |= 1; refit(); } } }]]), ['row', { id: 'leave', label: 'Leave', fn: netLeave }]] });
   await arrived(); docs.length = 0; paused = false; Net.over = false; Net.again = 0; V.pose = 'still'; place();
 }
 const netLeave = () => { tell({ t: 'leave' }); store.net = null; save(); const w = Net.ws; if (w) { w.onclose = null; Net.ws = null; setTimeout(() => w.close(), 400); } netStop(); docs.length = 0; paused = false; toTitle(); };
@@ -1038,7 +1042,7 @@ const netLeave = () => { tell({ t: 'leave' }); store.net = null; save(); const w
 function netTick() {
   if (!Net.code) return; const put_ = (t, k) => { if (Net.told !== k) { Net.told = k; if (t) say(t, true); } }, left = Net.due - performance.now();
   if (!Net.open) return put_('No connection. Trying again.', 'off'); if (Net.told === 'off') put_('Connected.', '');
-  if (Net.watch) { if (!Net.rival) put_('Your rival is away. The match waits for them.', 'away'); else if (Net.told === 'away') put_('Your rival is back.', ''); }
+  if (Net.watch) { if (!Net.rival) put_('Your rival is away. The match waits for them.', 'away'); else if (behind()) put_(WAITING, 'wait'); else if (Net.told === 'away') put_('Your rival is back.', ''); else if (Net.told === 'wait') put_("Volker's turn.", ''); }
   else if (waiting && G.s.turn === 0 && !G.pull && Net.due && left < 15500 && left > 0) { const n = Math.ceil(left / 1000); put_(`${n} second${n > 1 ? 's' : ''} left.`, 't' + n); V.said = 99; if (n <= 5 && Net.told !== Net.beep) { Net.beep = Net.told; Sound.tick(); } } else if (Net.told[0] === 't') Net.told = '';
 }
 

@@ -10,7 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Closing Set">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="apple-touch-icon" href="icon-180.png?v=11f91b87c7ab">
+<link rel="apple-touch-icon" href="icon-180.png?v=cefc6a4c6357">
 <link rel="manifest" href="manifest.webmanifest">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 <style>
@@ -43,10 +43,10 @@ const Rules = (() => {
   // A tool is paid for and used in one go. Each works once per load, then is back at the reload.
   const TOOLS = {
     mic:   { name: 'Contact Mic', cost: 1, text: 'Tells you if the next shell is live or blank. Right 80% of the time.' },
-    cue:   { name: 'Cue Point',   cost: 2, text: 'Makes your next shot the Drop. Live does 2 damage. A blank you face pays 2 Tokens.' },
+    cue:   { name: 'Cue Point',   cost: 2, text: 'Makes your next shot the Drop. Live does 2 damage. A blank you face pays 4 Tokens.' },
     guest: { name: 'Guest List',  cost: 3, text: 'Your rival misses their next turn.' },
     rewind:{ name: 'Rewind',      cost: 2, text: 'Puts the last spent shell back in as the next one. Both of you know what it is.' },
-    black: { name: 'Blackout',    cost: 3, text: 'The next live shell fired at you misses. Lasts until the reload.' }
+    black: { name: 'Blackout',    cost: 4, text: 'The next live shell fired at you misses. Lasts until the reload.' }
   };
   const SET_FUSES = [4, 5, 6];
   const MIX = [0.25, 0.30];             // live share of a load: base, plus up to this much
@@ -55,7 +55,8 @@ const Rules = (() => {
   // Set 2: one shell of each load is face down, live or blank on the toss of a coin. Set 3: the Drop comes every 3rd shot.
   const TWIST = { hidden: 1, fast: 2 };
   const every = s => s.set === TWIST.fast ? 3 : DROP_EVERY;
-  const RULE = { pay: PAY };            // Tokens each side gets at every reload after the first
+  const cost = (at, id) => id === 'cue' && at.set === TWIST.fast ? 1 : TOOLS[id].cost;   // the Drop is never far off in set 3, so moving it is cheap
+  const RULE = { pay: PAY, face: 2 };   // Tokens: pay at every reload after the first, face for each blank faced (double on the Drop)
   // Small seeded generator. Its state lives inside the match so saves resume exactly.
   function rand(s) {
     s.rng = (s.rng + 0x6D2B79F5) | 0;
@@ -130,7 +131,7 @@ const Rules = (() => {
       t.fuses -= r.damage;
       pass(s, actor, r);
     } else if (kind === 'face') {
-      r.tokens = drop ? 2 : 1;
+      r.tokens = RULE.face * (drop ? 2 : 1);
       s.p[actor].tokens = Math.min(MAX_TOKENS, s.p[actor].tokens + r.tokens);
     } else pass(s, actor, r);
     if (s.p[target].fuses <= 0) {
@@ -161,14 +162,14 @@ const Rules = (() => {
     if (id === 'rewind' && !s.spent.length) return 'No spent shell yet';
     if (id === 'guest' && s.p[1 - side].skip) return 'Already missing a turn';
     if (id === 'black' && p.shield) return 'Already on';
-    if (p.tokens < TOOLS[id].cost) return 'Needs ' + TOOLS[id].cost + (TOOLS[id].cost === 1 ? ' Token' : ' Tokens');
+    if (p.tokens < cost(s, id)) return 'Needs ' + cost(s, id) + (cost(s, id) === 1 ? ' Token' : ' Tokens');
     return '';
   }
   function use(s, id) {
     const side = s.turn;
     if (whyNot(s, side, id)) return null;
     const p = s.p[side], r = { id, side };
-    p.tokens -= TOOLS[id].cost; p.used.push(id);
+    p.tokens -= cost(s, id); p.used.push(id);
     if (id === 'mic') {
       const truth = s.mag[0] === 1;
       r.said = rand(s) < MIC_TRUTH ? truth : !truth;
@@ -190,14 +191,14 @@ const Rules = (() => {
     const dark = s.hid && !s.hid.known;             // the face-down shell is still in doubt: leave it out of the counts
     const live = s.mag.reduce((a, b) => a + b, 0) - (dark ? s.hid.live : 0);  // same as loaded minus spent, which both sides saw
     return {
-      level: s.level, max: s.max, toDrop: s.toDrop, live, blank: s.mag.length - live - (dark ? 1 : 0), left: s.mag.length, every: every(s),
+      level: s.level, set: s.set, max: s.max, toDrop: s.toDrop, live, blank: s.mag.length - live - (dark ? 1 : 0), left: s.mag.length, every: every(s),
       hid: dark ? s.hid.odds / (1 + s.hid.odds) : null,   // chance that the face-down shell is live, or null
       lastSpent: s.spent.length ? s.spent[s.spent.length - 1] : null,
       me: { fuses: me.fuses, tokens: me.tokens, used: me.used.slice(), shield: me.shield, skip: me.skip, log: me.log.slice() },
       op: { fuses: op.fuses, tokens: op.tokens, used: op.used.slice(), shield: op.shield, skip: op.skip }
     };
   }
-  return { IDS: Object.keys(TOOLS), MIX, TOOLS, SET_FUSES, RULE, MIC_TRUTH, newMatch, startSet, load, shoot, nextSet, use, whyNot, view, allBlank, oneLife, every, TWIST };
+  return { IDS: Object.keys(TOOLS), MIX, TOOLS, SET_FUSES, RULE, MIC_TRUTH, newMatch, startSet, load, shoot, nextSet, use, whyNot, view, allBlank, oneLife, every, TWIST, cost };
 })();
 
 /* ============================================================
@@ -206,9 +207,9 @@ const Rules = (() => {
    ============================================================ */
 const Mind = (() => {
   const LEVELS = [
-    { name: 'Warm-up',   note: 'Miscounts. Rarely uses tools.', noise: 0.30, miscount: 0.35, tools: 0.30, risk: 0.14 },
-    { name: 'Peak time', note: 'Counts well. Uses some tools.', noise: 0.20, miscount: 0.20, tools: 0.50, risk: 0.07 },
-    { name: 'Closing',   note: 'Rarely miscounts. Uses every tool.', noise: 0.10, miscount: 0.10, tools: 0.65,   risk: 0.03 }
+    { name: 'Warm-up',   note: 'Lose a set: replay it.', noise: 0.30, miscount: 0.35, tools: 0.30, risk: 0.14 },
+    { name: 'Peak time', note: 'Lose a set: back to set 1.', noise: 0.30, miscount: 0.35, tools: 0.30, risk: 0.14 },
+    { name: 'Closing',   note: 'Same, with a harder Volker.', noise: 0.10, miscount: 0.10, tools: 0.65,   risk: 0.03 }
   ];
   const TOKEN = 0.045;           // what one Token is worth next to winning (1) or losing (-1)
   const memo = new Map();
@@ -242,7 +243,7 @@ const Mind = (() => {
     }
     if (p < 1 && B > 0) {
       fire += (1 - p) * over(L, B - 1, nd, a, b, sa, sb, k);
-      face += (1 - p) * Math.min(1, V(L, B - 1, nd, a, b, sa, sb, k) + TOKEN * (drop ? 2 : 1));
+      face += (1 - p) * Math.min(1, V(L, B - 1, nd, a, b, sa, sb, k) + TOKEN * Rules.RULE.face * (drop ? 2 : 1));
     }
     return { fire, face };
   }
@@ -275,8 +276,8 @@ const Mind = (() => {
     const q = QW(W, d, a, b, sa, sb, k), base = best(q);
 
     if (rnd() < cfg.tools) {
-      const opts = [], known = v.me.log.some(e => e.t === 'rewind'), can = id => v.me.tokens >= Rules.TOOLS[id].cost && !v.me.used.includes(id);
-      const add = (id, val) => { if (can(id)) opts.push({ id, gain: val - base - Rules.TOOLS[id].cost * TOKEN * 0.75 }); };
+      const opts = [], known = v.me.log.some(e => e.t === 'rewind'), can = id => v.me.tokens >= Rules.cost(v, id) && !v.me.used.includes(id);
+      const add = (id, val) => { if (can(id)) opts.push({ id, gain: val - base - Rules.cost(v, id) * TOKEN * 0.75 }); };
       if (open() && !known) add('mic', [true, false].reduce((sum, live) => sum + best(QW(W.map(g => ({ ...g, w: g.w * says(g.p, live), p: bayes(g.p, live) })), d, a, b, sa, sb, k)), 0));
       if (d > 1) add('cue', best(QW(W, 1, a, b, sa, sb, k)));
       if (v.lastSpent !== null) add('rewind', best(QW(W.map(g => ({ w: g.w, L: g.L + v.lastSpent, B: g.B + 1 - v.lastSpent, p: v.lastSpent })), d, a, b, sa, sb, k)));
@@ -298,7 +299,7 @@ const Mind = (() => {
   // What his body gives away while you are choosing: the plan he would follow if the gun came to him now.
   function tell(v, rnd) {
     if (!v.left) return 'still';
-    const honest = [0.95, 0.8, 0.65][v.level];
+    const honest = [0.95, 0.95, 0.65][v.level];
     if (rnd() > honest) return 'still';
     if (v.toDrop <= (v.every === 3 ? 1 : 2)) return 'drop';
     const q = QW(worlds(v), v.toDrop, v.me.fuses, v.op.fuses, v.me.shield, v.op.shield, v.op.skip);
@@ -728,7 +729,7 @@ const slotX = i => 4 + Math.round(i * 52.6), NAMES = { mic: ['CONTACT', 'MIC'], 
 function drawer(s, t) {
   const me = s.p[0], my = myGo(); put(g, 'drawer', 0, DR); if (me.shield) put(g, 'drawer0', 0, DR); if (HB < H) R(0, HB, 270, H - HB, '#0c0f0d');
   Rules.IDS.forEach((id, i) => {
-    const own = false, gone = me.used.includes(id) || A.taken === id, a = ATLAS[id], up = sel && sel.id === id, h = press && press.s.id === 'tool-' + id && press.s.hold ? clamp((press.t - 90) / (HOLD - 90), 0, 1) : 0, cost = Rules.TOOLS[id].cost, can = me.tokens >= cost, x = slotX(i) + 25 - a[2] / 2, y = DR + 86 - a[3] - (own ? 1 : 0) - (up ? 3 : 0) - Math.round(h * 11);
+    const own = false, gone = me.used.includes(id) || A.taken === id, a = ATLAS[id], up = sel && sel.id === id, h = press && press.s.id === 'tool-' + id && press.s.hold ? clamp((press.t - 90) / (HOLD - 90), 0, 1) : 0, cost = Rules.cost(s, id), can = me.tokens >= cost, x = slotX(i) + 25 - a[2] / 2, y = DR + 86 - a[3] - (own ? 1 : 0) - (up ? 3 : 0) - Math.round(h * 11);
     if (gone) { const nm = NAMES[id]; nm.forEach((w, k) => type(g, w, slotX(i) + 25, DR + (nm.length === 1 ? 101 : 97 + k * 9), '#8a7450', { mid: 1 })); return; }
     g.globalAlpha = 0.7; g.drawImage(Art.flat(id, '#040504'), Math.round(x + 2 + h * 3), Math.round(DR + 88 - a[3])); g.globalAlpha = 1;
     put(g, id, x, y); { const al = (can ? up ? 0 : 0.12 : 0.66) + (me.shield ? 0.25 : 0); if (al && V.hot !== id) { g.globalAlpha = al; g.drawImage(Art.flat(id, '#070908'), Math.round(x), Math.round(y)); g.globalAlpha = 1; } } if (V.hot === id) R(id === 'cue' ? x + 6 : x + 13, id === 'cue' ? y + 12 : y + 26, 14, id === 'cue' ? 12 : 11, '#ff6a4a');
@@ -979,7 +980,7 @@ const HOLD = 720, TAP = 280, IDS = Rules.IDS, docs = [];
 const say = (t, keep) => { V.say = t || ''; V.said = 0; V.keep = !!keep; stripT = 0; $('cap').textContent = V.say; };
 const cards = () => { V.card = sel ? sel.card : lesson; };
 const myGo = () => !!waiting && !!G && (G.s.turn === 0 || G.pull);
-const price = id => Rules.TOOLS[id].cost === 1 ? '1 Token' : Rules.TOOLS[id].cost + ' Tokens';
+const price = id => { const c = Rules.cost(G.s, id); return c === 1 ? '1 Token' : c + ' Tokens'; };
 const gated = k => G.gate && G.gate !== k, unsel = () => { sel = null; cards(); };
 const nope = s => { unsel(); Sound.deny(); say(s); };
 function pickUp() {
@@ -988,7 +989,7 @@ function pickUp() {
 }
 function putDown() { inHand = null; V.gun = 'desk'; V.aim = V.aimTo = 0; V.gy = 0; V.pose = before; Sound.slide(); ready(); sync(); }
 function ready() { const c = clue(); say(c || pick(ASK), !!c); }
-function look(id) { const T = Rules.TOOLS[id], w = Rules.whyNot(G.s, 0, id), sp = G.s.spent; if (sel && sel.id === id) { Sound.paper(); return unsel(); } const more = w ? w + '.' : id === 'rewind' ? `Last shell was ${sp[sp.length - 1] ? 'live' : 'blank'}. Hold to use.` : 'Hold to use.'; sel = { id, i: IDS.indexOf(id), card: { title: T.name, text: T.text, cost: T.cost, foot: more } }; cards(); Sound.paper(); $('cap').textContent = `${T.name}, ${price(id)}. ${T.text} ${more}`; }
+function look(id) { const T = Rules.TOOLS[id], w = Rules.whyNot(G.s, 0, id), sp = G.s.spent; if (sel && sel.id === id) { Sound.paper(); return unsel(); } const more = w ? w + '.' : id === 'rewind' ? `Last shell was ${sp[sp.length - 1] ? 'live' : 'blank'}. Hold to use.` : 'Hold to use.'; sel = { id, i: IDS.indexOf(id), card: { title: T.name, text: T.text, cost: Rules.cost(G.s, id), foot: more } }; cards(); Sound.paper(); $('cap').textContent = `${T.name}, ${price(id)}. ${T.text} ${more}`; }
 function take(id) { const w = Rules.whyNot(G.s, 0, id); if (w) return nope(w + '.'); unsel(); act({ do: 'use', id }); }
 
 // what can be touched right now, in picture units
@@ -1076,12 +1077,12 @@ const sheet = (items, o) => new Promise(r => { const it = [...items]; if (!(o &&
 const setMute = m => { store.muted = m; Sound.mute(m); save(); };
 
 // the one new rule each later set brings
-const TWISTS = ['', 'New: one shell in every load is face down. It is live or blank, 50/50.', 'New: the Drop comes every 3rd shot, not every 4th.'];
+const TWISTS = ['', 'New: one shell in every load is face down. It is live or blank, 50/50.', 'New: the Drop comes every 3rd shot, not every 4th. Cue Point costs 1.'];
 const PAGES = [
-  ['Rules', 'Tap the shotgun to pick it up. Tap the desk to put it down.', '', 'FIRE: hold on Volker. Live: he loses 1 fuse. Blank: nothing. The turn passes.', '', 'FACE IT: hold on his open hand. He fires at you. Live: you lose 1 fuse and the turn passes. Blank: you get 1 Token and go again.', '', 'Lose all your fuses and you lose the set. Win 3 sets.'],
-  ['Sets', 'Set 1: 4 fuses each.', '', 'Set 2: 5 fuses each. One shell in every load is face down. It is live or blank, 50/50.', '', 'Set 3: 6 fuses each. The Drop comes every 3rd shot.', '', 'Lose a set on Warm-up and you replay it. On Peak time and Closing you go back to set 1.'],
-  ['Shells', 'Each load is 4 to 8 shells, with at least 1 live and 1 blank. You see the counts, not the order. Tap to load.', '', 'Red with a spike: live.', 'Pale with a ring: blank.', '', 'THE DROP: every 4th shot. Live does 2 damage. A blank you face pays 2 Tokens. The red counter flashes when the next shot is the Drop.', '', 'If only blanks are left when someone faces it, the rest are fired in one go.'],
-  ['Tools', 'You start a set with 2 Tokens. Both players get 3 more at each reload.', '', 'Tap a tool to read it. Hold it to pay and use it. Each tool works once per load. Using one does not end your turn.', '', ...['mic', 'cue'].map(i => `${Rules.TOOLS[i].name.toUpperCase()} (${Rules.TOOLS[i].cost}): ${Rules.TOOLS[i].text}`)],
+  ['Rules', 'Tap the shotgun to pick it up. Tap the desk to put it down.', '', 'FIRE: hold on Volker. Live: he loses 1 fuse. Blank: nothing. The turn passes.', '', 'FACE IT: hold on his open hand. He fires at you. Live: you lose 1 fuse and the turn passes. Blank: you get 2 Tokens and go again.', '', 'TIP: face it when fewer than about 1 in 3 of the shells left are live. Otherwise fire.', '', 'Lose all your fuses and you lose the set. Win 3 sets.'],
+  ['Sets', 'Set 1: 4 fuses each.', '', 'Set 2: 5 fuses each. One shell in every load is face down. It is live or blank, 50/50.', '', 'Set 3: 6 fuses each. The Drop comes every 3rd shot. Cue Point costs 1.', '', 'Lose a set on Warm-up and you replay it. On Peak time and Closing you go back to set 1.'],
+  ['Shells', 'Each load is 4 to 8 shells, with at least 1 live and 1 blank. You see the counts, not the order. Tap to load.', '', 'Red with a spike: live.', 'Pale with a ring: blank.', '', 'THE DROP: every 4th shot. Live does 2 damage. A blank you face pays 4 Tokens. The red counter flashes when the next shot is the Drop.', '', 'If only blanks are left when someone faces it, the rest are fired in one go.'],
+  ['Tools', 'You start a set with 2 Tokens. Both players get 3 more at each reload.', '', 'Tap a tool to read it. Hold it to pay and use it. Each tool works once per load. Using one does not end your turn.', '', ...['mic', 'cue'].flatMap(i => [`${Rules.TOOLS[i].name.toUpperCase()} (${Rules.TOOLS[i].cost}): ${Rules.TOOLS[i].text}`, ''])],
   ['Tools', ...['guest', 'rewind', 'black'].flatMap(i => [`${Rules.TOOLS[i].name.toUpperCase()} (${Rules.TOOLS[i].cost}): ${Rules.TOOLS[i].text}`, ''])],
   ['Volker', 'He has the same tools and Tokens. He counts shells. He does not know the order.', '', 'His posture shows what he would do next:', '', 'Leaning in: fire.', 'Head tilted: face it.', 'Hands apart, tapping: the Drop is close.']
 ];
@@ -1184,7 +1185,7 @@ async function hisTurn() {
   for (let i = 0; i < 9; i++) {
     const a = Mind.decide(Rules.view(s, 1), rnd); if (a.do === 'use') { await useTool(a); continue; }
     // his body says it a moment before he does
-    if (rnd() < [0.95, 0.8, 0.65][s.level]) { await move(s.toDrop === 1 ? 'drop' : a.do); await wait(650 + rnd() * 450); }
+    if (rnd() < [0.95, 0.95, 0.65][s.level]) { await move(s.toDrop === 1 ? 'drop' : a.do); await wait(650 + rnd() * 450); }
     return shot(a.do);
   }
   return shot('fire');
@@ -1263,10 +1264,10 @@ async function tutorial() {
   const s = Rules.newMatch(1, 0); s.mag = [0, 1, 0, 1]; s.loaded = { live: 2, blank: 2 }; clearStage(); G = { s, pull: false, tutorial: true, changes: [], prints: [], seen: [], near: 0, begun: true, mine: true, gate: 'none', from: 0 }; V.near = 0; V.gun = 'his'; layout(); sync();
   await wait(400); await showLoad(s.loaded, false); await unstow(); await giveGun();
   const step_ = async gate => { G.gate = gate; const pr = ask(); sync(); const a = await pr; G.gate = 'none'; return a; };
-  teach('Face it', '2 live and 2 blank, order unknown. Tap the shotgun, then hold on his open hand. He fires at you. Blank: you get 1 Token and go again. Live: you lose 1 fuse.'); await step_('face'); teach(); await shot('face'); await giveGun(); say('');
+  teach('Face it', '2 live and 2 blank, order unknown. Tap the shotgun, then hold on his open hand. He fires at you. Blank: you get 2 Tokens and go again. Live: you lose 1 fuse.'); await step_('face'); teach(); await shot('face'); await giveGun(); say('');
   teach('Tools', 'Tokens pay for tools. Tap one to read it. Hold the Contact Mic to use it.'); await step_('mic'); teach(); Sound.token(1); await useMine('mic'); Rules.use(s, 'mic'); s.p[0].log = [{ t: 'mic', live: true }]; sync();
   teach('Fire', 'Mic says live. It is right 80% of the time. Tap the shotgun, then hold on Volker. Live: he loses 1 fuse. The turn passes either way.'); await step_('fire'); teach(); await shot('fire'); sync(); say('');
-  await sheet([['h', 'The Drop'], ['p', 'Every 4th shot does double: 2 damage, or 2 Tokens. The red counter shows 04/04 when it is next.'], ['gap', 5], ['p', 'Both of you get 3 Tokens at each reload. Each tool works once per load.']], { go: 'Tap to start.' }); done();
+  await sheet([['h', 'The Drop'], ['p', 'Every 4th shot does double: 2 damage, or 4 Tokens. The red counter shows 04/04 when it is next.'], ['gap', 5], ['p', 'Both of you get 3 Tokens at each reload. Each tool works once per load.']], { go: 'Tap to start.' }); done();
 }
 
 /* ---------- the ticket ---------- */
@@ -1276,7 +1277,7 @@ async function depart(f) { V.tear = 0.001; place(); Sound.tear(); vib([10, 30, 1
 function menu(i) {
   Sound.start(); Sound.punch(); vib(12); if (i === 0) return depart(() => begin(store.match)); if (i === 2) return booklet(); if (i === 3) return open(panelDoc());
   let first = !store.taught; const go = l => { store.level = l; store.match = null; if (!first) store.taught = true; save(); docs.length = 0; depart(() => first ? tutorial() : begin()); };
-  open({ items: () => [['h', 'New game'], ['p', store.match ? 'This deletes your saved match.' : 'Difficulty.', store.match ? '#742925' : 0], ['gap', 3], ...Mind.LEVELS.map((l, k) => ['row', { id: 'lv' + k, label: l.name, sub: l.note + (store.wins[k] ? ' Beaten ' + store.wins[k] + 'x' : ''), fn: () => go(k) }]), ['gap', 4], ['p', 'Peak time and Closing: lose any set and you go back to set 1.'], ['gap', 3], ['rule'], ['row', { id: 'first', label: 'Tutorial first', tick: () => first, fn: () => { first = !first; } }, 1], ['row', { id: 'close', label: 'Back', fn: shut }, 1]] });
+  open({ items: () => [['h', 'New game'], ['p', store.match ? 'This deletes your saved match.' : 'Difficulty.', store.match ? '#742925' : 0], ['gap', 3], ...Mind.LEVELS.map((l, k) => ['row', { id: 'lv' + k, label: l.name, sub: l.note + (store.wins[k] ? ' Beaten ' + store.wins[k] + 'x' : ''), fn: () => go(k) }]), ['rule'], ['row', { id: 'first', label: 'Tutorial first', tick: () => first, fn: () => { first = !first; } }, 1], ['row', { id: 'close', label: 'Back', fn: shut }, 1]] });
 }
 
 /* ---------- start ---------- */

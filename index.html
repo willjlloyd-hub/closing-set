@@ -10,7 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Closing Set">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="apple-touch-icon" href="icon-180.png?v=0778b6a0e0ee">
+<link rel="apple-touch-icon" href="icon-180.png?v=69438c614c98">
 <link rel="manifest" href="manifest.webmanifest">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 <style>
@@ -910,8 +910,10 @@ async function move(p) { if (V.pose === p) return; if (G.s.set === 2 && rnd() < 
 /* ---------- fitting the picture to the phone ---------- */
 let rt = 0;
 function layout() {
-  const r = $('app').getBoundingClientRect(); if (!r.width || !r.height) return; CW = r.width; CH = r.height; SC = CW / 270; H = Math.round(CH / SC); HB = H - Math.ceil(sab / SC);
-  const x = HB - 506; D = Math.round(172 + (x > 0 ? x * 0.6 : Math.max(-9, x * 0.22))); TOP = D - 172; DR = HB - 122; CON = DR - 64; MID = CON - D - 148;
+  // Opened from the iPhone home screen, iOS reports a page shorter than the screen by the height of the clock. Take the whole screen.
+  if (navigator.standalone && innerWidth === screen.width && screen.height > screen.width) for (const e of [document.documentElement, document.body, $('app')]) e.style.height = screen.height + 'px';
+  const r = $('app').getBoundingClientRect(); if (!r.width || !r.height) return; CW = r.width; CH = r.height; SC = CW / 270; H = Math.round(CH / SC); HB = H - Math.ceil(sab * 0.6 / SC); // the drawer has a rim of its own above the home bar
+  const x = HB - 506; D = Math.round(172 + (x > 0 ? x * 0.6 : Math.max(-9, x * 0.22))); if (x > 0) D = Math.max(D, 172 + Math.min(x, Math.ceil(sat / SC))); TOP = D - 172; DR = HB - 122; CON = DR - 64; MID = CON - D - 148;
   if (cv.width !== 270 || cv.height !== H) { cv.width = S.width = 270; cv.height = S.height = H; } for (const d of docs) fit(d); place();
 }
 addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(layout, 120); });

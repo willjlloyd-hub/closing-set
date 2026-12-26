@@ -10,7 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Closing Set">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="apple-touch-icon" href="icon-180.png?v=7b1cae45cd81">
+<link rel="apple-touch-icon" href="icon-180.png?v=11f91b87c7ab">
 <link rel="manifest" href="manifest.webmanifest">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 <style>
@@ -52,6 +52,9 @@ const Rules = (() => {
   const MIX = [0.25, 0.30];             // live share of a load: base, plus up to this much
   const START_TOKENS = 2, PAY = 3, MAX_TOKENS = 9, DROP_EVERY = 4, MIC_TRUTH = 0.8;
 
+  // Set 2: one shell of each load is face down, live or blank on the toss of a coin. Set 3: the Drop comes every 3rd shot.
+  const TWIST = { hidden: 1, fast: 2 };
+  const every = s => s.set === TWIST.fast ? 3 : DROP_EVERY;
   const RULE = { pay: PAY };            // Tokens each side gets at every reload after the first
   // Small seeded generator. Its state lives inside the match so saves resume exactly.
   function rand(s) {
@@ -74,22 +77,26 @@ const Rules = (() => {
     s.p = [0, 1].map(() => ({ fuses: f, tokens: START_TOKENS, used: [], shield: false, skip: false, log: [] }));
     s.mag = []; s.spent = [];
     s.loaded = { live: 0, blank: 0 };
-    s.toDrop = DROP_EVERY;
+    s.toDrop = every(s); s.hid = null; s.top = [];
     s.turn = index === 1 ? 1 : 0;        // he opens the middle set
     s.setOver = false; s.winner = -1; s.loads = 0;
   }
   function load(s) {
     if (s.mag.length || s.setOver) return null;
     const n = rint(s, 4, 8);
-    const live = Math.max(1, Math.min(n - 1, Math.round(n * (MIX[0] + rand(s) * MIX[1]))));
+    const down = s.set === TWIST.hidden ? 1 : 0, m = n - down;   // m shells are shown
+    const live = Math.max(1, Math.min(m - 1, Math.round(m * (MIX[0] + rand(s) * MIX[1]))));
     const a = [];
-    for (let i = 0; i < n; i++) a.push(i < live ? 1 : 0);
+    for (let i = 0; i < m; i++) a.push(i < live ? 1 : 0);
+    // known: enough shells have come out to tell what it was. odds: live against blank, from what has come out so far
+    s.hid = down ? { live: rand(s) < 0.5 ? 1 : 0, known: false, odds: 1 } : null; s.top = [];
+    if (down) a.push(s.hid.live);
     for (let i = n - 1; i > 0; i--) { const j = rint(s, 0, i); [a[i], a[j]] = [a[j], a[i]]; }
     s.mag = a; s.spent = [];
-    s.loaded = { live, blank: n - live };
+    s.loaded = { live, blank: m - live, hidden: down };
     for (const p of s.p) { p.shield = false; p.log = []; p.used = []; if (s.loads) p.tokens = Math.min(MAX_TOKENS, p.tokens + RULE.pay); }
     s.loads++;
-    return { live, blank: n - live };
+    return { live, blank: m - live, hidden: down };
   }
 
   // The turn goes over, unless the rival has been struck off the guest list.
@@ -97,15 +104,24 @@ const Rules = (() => {
     const q = s.p[1 - actor];
     if (q.skip) { q.skip = false; r.skipped = true; } else s.turn = 1 - actor;
   }
+  // What a shell coming out says about the face-down one. A rewound shell has been seen before and says nothing new.
+  function learn(s, live) {
+    s.top = s.top || [];
+    if (s.top.length) { s.top.pop(); return; }
+    const h = s.hid; if (!h || h.known) return;
+    const sum = a => a.reduce((x, y) => x + y, 0), l = s.loaded.live - sum(s.spent), k = s.loaded.blank - (s.spent.length - sum(s.spent));
+    if (live ? l === 0 : k === 0) h.known = true; else h.odds *= live ? (l + 1) / l : k / (k + 1);
+  }
   // kind: 'fire' (at the rival) or 'face' (the rival fires at you)
   function shoot(s, kind) {
     if (s.setOver || !s.mag.length || (kind !== 'fire' && kind !== 'face')) return null;
     const actor = s.turn, target = kind === 'fire' ? 1 - actor : actor;
     const live = s.mag.shift() === 1, drop = s.toDrop === 1;
+    learn(s, live);
     const r = { kind, actor, target, shooter: 1 - target, live, drop, damage: 0, tokens: 0, saved: false, skipped: false };
     s.spent.push(live ? 1 : 0);
     s.shots++;
-    s.toDrop = drop ? DROP_EVERY : s.toDrop - 1;
+    s.toDrop = drop ? every(s) : s.toDrop - 1;
     for (const p of s.p) p.log = [];
     if (live) {
       const t = s.p[target];
@@ -125,7 +141,7 @@ const Rules = (() => {
     return r;
   }
   // Nothing live is left. Whoever faces it now takes every blank that remains.
-  const allBlank = s => s.mag.length > 0 && !s.mag.includes(1);
+  const allBlank = s => s.mag.length > 0 && !s.mag.includes(1) && (!s.hid || s.hid.known);
   const oneLife = level => level > 0;   // above Warm-up, losing any set sends you back to the first
   // Called after a set ends. Winning moves on. Losing plays the set again, or starts the match again.
   function nextSet(s) {
@@ -161,7 +177,7 @@ const Rules = (() => {
     else if (id === 'guest') s.p[1 - side].skip = true;
     else if (id === 'rewind') {
       const sh = s.spent.pop();
-      s.mag.unshift(sh);
+      s.mag.unshift(sh); (s.top = s.top || []).push(sh);
       r.live = sh === 1;
       for (const q of s.p) q.log = [{ t: 'rewind', live: r.live }];
     } else if (id === 'black') p.shield = true;
@@ -171,15 +187,17 @@ const Rules = (() => {
   // Everything one side is allowed to know. The shell order is never in here.
   function view(s, side) {
     const me = s.p[side], op = s.p[1 - side];
-    const live = s.mag.reduce((a, b) => a + b, 0);  // same as loaded minus spent, which both sides saw
+    const dark = s.hid && !s.hid.known;             // the face-down shell is still in doubt: leave it out of the counts
+    const live = s.mag.reduce((a, b) => a + b, 0) - (dark ? s.hid.live : 0);  // same as loaded minus spent, which both sides saw
     return {
-      level: s.level, max: s.max, toDrop: s.toDrop, live, blank: s.mag.length - live, left: s.mag.length,
+      level: s.level, max: s.max, toDrop: s.toDrop, live, blank: s.mag.length - live - (dark ? 1 : 0), left: s.mag.length, every: every(s),
+      hid: dark ? s.hid.odds / (1 + s.hid.odds) : null,   // chance that the face-down shell is live, or null
       lastSpent: s.spent.length ? s.spent[s.spent.length - 1] : null,
       me: { fuses: me.fuses, tokens: me.tokens, used: me.used.slice(), shield: me.shield, skip: me.skip, log: me.log.slice() },
       op: { fuses: op.fuses, tokens: op.tokens, used: op.used.slice(), shield: op.shield, skip: op.skip }
     };
   }
-  return { IDS: Object.keys(TOOLS), MIX, TOOLS, SET_FUSES, RULE, MIC_TRUTH, newMatch, startSet, load, shoot, nextSet, use, whyNot, view, allBlank, oneLife };
+  return { IDS: Object.keys(TOOLS), MIX, TOOLS, SET_FUSES, RULE, MIC_TRUTH, newMatch, startSet, load, shoot, nextSet, use, whyNot, view, allBlank, oneLife, every, TWIST };
 })();
 
 /* ============================================================
@@ -194,6 +212,7 @@ const Mind = (() => {
   ];
   const TOKEN = 0.045;           // what one Token is worth next to winning (1) or losing (-1)
   const memo = new Map();
+  let EV = 4;                    // how often the Drop comes round in this set
   const heur = (a, b, mine) => Math.tanh(1.15 * (a - b) / Math.sqrt(a + b)) * 0.92 + (mine ? 0.05 : -0.05);
 
   // Value of a position to whoever is about to act, both sides playing well.
@@ -202,7 +221,7 @@ const Mind = (() => {
     if (a <= 0) return -1;
     if (b <= 0) return 1;
     if (L + B === 0) return heur(a, b, true);
-    const key = (((((L * 10 + B) * 10 + d) * 10 + a) * 10 + b) * 8) + (sa ? 4 : 0) + (sb ? 2 : 0) + (k ? 1 : 0);
+    const key = (((((L * 10 + B) * 10 + d) * 10 + a) * 10 + b) * 8) + (sa ? 4 : 0) + (sb ? 2 : 0) + (k ? 1 : 0) + (EV === 3 ? 1e7 : 0);
     let v = memo.get(key);
     if (v === undefined) {
       const q = Q(L, B, d, a, b, L / (L + B), sa, sb, k);
@@ -215,7 +234,7 @@ const Mind = (() => {
   const over = (L, B, d, a, b, sa, sb, k) => a <= 0 ? -1 : b <= 0 ? 1 : L + B === 0 ? heur(a, b, !!k) : k ? V(L, B, d, a, b, sa, sb, false) : -V(L, B, d, b, a, sb, sa, false);
   // Value of each choice when I believe the next shell is live with chance p.
   function Q(L, B, d, a, b, p, sa, sb, k) {
-    const drop = d === 1, dmg = drop ? 2 : 1, nd = drop ? 4 : d - 1;
+    const drop = d === 1, dmg = drop ? 2 : 1, nd = drop ? EV : d - 1;
     let fire = 0, face = 0;
     if (p > 0 && L > 0) {
       fire += p * over(L - 1, B, nd, a, sb ? b : b - dmg, sa, false, k);
@@ -232,42 +251,45 @@ const Mind = (() => {
     return x + y === 0 ? p : x / (x + y);
   };
   // Chance the next shell is live. A rewound shell is certain; mic clues are weighed as evidence.
-  function belief(v) {
-    let p = v.live / (v.live + v.blank);
-    for (const e of v.me.log) p = e.t === 'mic' ? bayes(p, e.live) : e.live ? 1 : 0;
-    return p;
+  // With a shell face down there are two guns it could be, W: each with its weight w, counts L and B, and chance p for the next shell.
+  function worlds(v) {
+    EV = v.every || 4; const h = v.hid, W = h === null || h === undefined ? [{ w: 1, L: v.live, B: v.blank }] : [{ w: h, L: v.live + 1, B: v.blank }, { w: 1 - h, L: v.live, B: v.blank + 1 }];
+    let sum = 0;
+    for (const g of W) { g.p = g.L / (g.L + g.B); for (const e of v.me.log) if (e.t === 'mic') { g.w *= says(g.p, e.live); g.p = bayes(g.p, e.live); } else g.p = e.live ? 1 : 0; sum += g.w; }
+    for (const g of W) g.w /= sum;
+    return W;
   }
+  const says = (p, live) => { const t = Rules.MIC_TRUTH; return live ? p * t + (1 - p) * (1 - t) : p * (1 - t) + (1 - p) * t; };
+  const belief = v => worlds(v).reduce((a, g) => a + g.w * g.p, 0);
+  const QW = (W, d, a, b, sa, sb, k) => { const o = { fire: 0, face: 0 }; for (const g of W) { const q = Q(g.L, g.B, d, a, b, g.p, sa, sb, k); o.fire += g.w * q.fire; o.face += g.w * q.face; } return o; };
   const best = q => Math.max(q.fire, q.face);
 
   function decide(v, rnd, level) {
     const cfg = LEVELS[level === undefined ? v.level : level];
-    let L = v.live, B = v.blank;
-    let p = belief(v);
-    if (L && B && rnd() < cfg.miscount) {           // an honest mistake: he is off by one shell
-      p = Math.max(0.05, Math.min(0.95, p + (rnd() < 0.5 ? -1 : 1) / (L + B)));
+    const W = worlds(v), open = () => W.some(g => g.p > 0) && W.some(g => g.p < 1);
+    if (open() && !v.me.log.some(e => e.t === 'rewind') && rnd() < cfg.miscount) {           // an honest mistake: he is off by one shell
+      const off = (rnd() < 0.5 ? -1 : 1) / v.left; for (const g of W) if (g.L && g.B) g.p = Math.max(0.05, Math.min(0.95, g.p + off));
     }
+    const p = W.reduce((a, g) => a + g.w * g.p, 0);
     const a = v.me.fuses, b = v.op.fuses, d = v.toDrop, sa = v.me.shield, sb = v.op.shield, k = v.op.skip;
-    const q = Q(L, B, d, a, b, p, sa, sb, k), base = best(q);
+    const q = QW(W, d, a, b, sa, sb, k), base = best(q);
 
     if (rnd() < cfg.tools) {
       const opts = [], known = v.me.log.some(e => e.t === 'rewind'), can = id => v.me.tokens >= Rules.TOOLS[id].cost && !v.me.used.includes(id);
       const add = (id, val) => { if (can(id)) opts.push({ id, gain: val - base - Rules.TOOLS[id].cost * TOKEN * 0.75 }); };
-      if (L && B && !known) {
-        const t = Rules.MIC_TRUTH, pl = p * t + (1 - p) * (1 - t);
-        add('mic', pl * best(Q(L, B, d, a, b, bayes(p, true), sa, sb, k)) + (1 - pl) * best(Q(L, B, d, a, b, bayes(p, false), sa, sb, k)));
-      }
-      if (d > 1) add('cue', best(Q(L, B, 1, a, b, p, sa, sb, k)));
-      if (v.lastSpent !== null) add('rewind', best(Q(L + v.lastSpent, B + 1 - v.lastSpent, d, a, b, v.lastSpent, sa, sb, k)));
-      if (!k) add('guest', best(Q(L, B, d, a, b, p, sa, sb, true)));
-      if (!sa) add('black', best(Q(L, B, d, a, b, p, true, sb, k)));
+      if (open() && !known) add('mic', [true, false].reduce((sum, live) => sum + best(QW(W.map(g => ({ ...g, w: g.w * says(g.p, live), p: bayes(g.p, live) })), d, a, b, sa, sb, k)), 0));
+      if (d > 1) add('cue', best(QW(W, 1, a, b, sa, sb, k)));
+      if (v.lastSpent !== null) add('rewind', best(QW(W.map(g => ({ w: g.w, L: g.L + v.lastSpent, B: g.B + 1 - v.lastSpent, p: v.lastSpent })), d, a, b, sa, sb, k)));
+      if (!k) add('guest', best(QW(W, d, a, b, sa, sb, true)));
+      if (!sa) add('black', best(QW(W, d, a, b, true, sb, k)));
       opts.sort((x, y) => y.gain - x.gain);
       if (opts.length && opts[0].gain > 0.004) return { do: 'use', id: opts[0].id, p };
     }
     // Near the Drop he would rather be shot at than wait.
     let face = q.face, fire = q.fire;
-    const sure = p <= 0 || p >= 1;
+    const sure = !open(), near = EV === 3 ? 1 : 2;
     if (!sure) {
-      if (d <= 2) face += cfg.risk * (d === 1 ? 1.5 : 1);
+      if (d <= near) face += cfg.risk * (d === 1 ? 1.5 : 1);
       face += (rnd() - 0.5) * 2 * cfg.noise; fire += (rnd() - 0.5) * 2 * cfg.noise;
     }
     return { do: fire >= face ? 'fire' : 'face', p, gap: q.fire - q.face };
@@ -278,8 +300,8 @@ const Mind = (() => {
     if (!v.left) return 'still';
     const honest = [0.95, 0.8, 0.65][v.level];
     if (rnd() > honest) return 'still';
-    if (v.toDrop <= 2) return 'drop';
-    const p = belief(v), q = Q(v.live, v.blank, v.toDrop, v.me.fuses, v.op.fuses, p, v.me.shield, v.op.shield, v.op.skip);
+    if (v.toDrop <= (v.every === 3 ? 1 : 2)) return 'drop';
+    const q = QW(worlds(v), v.toDrop, v.me.fuses, v.op.fuses, v.me.shield, v.op.shield, v.op.skip);
     return Math.abs(q.fire - q.face) < 0.03 ? 'still' : q.fire > q.face ? 'fire' : 'face';
   }
   return { LEVELS, decide, tell, belief, Q };
@@ -527,7 +549,8 @@ const Art = (() => {
   const MODEL = {
     live: [...bar(-3, -0.9, 0, 0, 1.3, 10, 'brass'), ...bar(-3.3, -3, 0, 0, 1.5, 10, 'brass'), ...bar(-0.9, 3.4, 0, 0, 1.22, 10, 'live'), ...bar(3.4, 3.9, 0, 0, 1.22, 10, 'live', 0.5)],
     blank: [...bar(-3, -0.9, 0, 0, 1.3, 10, 'brass'), ...bar(-3.3, -3, 0, 0, 1.5, 10, 'brass'), ...bar(-0.9, 1.5, 0, 0, 1.22, 10, 'pale'), ...bar(1.5, 2.8, 0, 0, 1.22, 10, 'pale', 0.35)],
-    dark: [...bar(-3, -0.9, 0, 0, 1.3, 10, 'dark'), ...bar(-3.3, -3, 0, 0, 1.5, 10, 'dark'), ...bar(-0.9, 3.4, 0, 0, 1.22, 10, 'dark')]
+    dark: [...bar(-3, -0.9, 0, 0, 1.3, 10, 'dark'), ...bar(-3.3, -3, 0, 0, 1.5, 10, 'dark'), ...bar(-0.9, 3.4, 0, 0, 1.22, 10, 'dark')],
+    hidden: [...bar(-3, -0.9, 0, 0, 1.3, 10, 'steel'), ...bar(-3.3, -3, 0, 0, 1.5, 10, 'steel'), ...bar(-0.9, 3.4, 0, 0, 1.22, 10, 'steel')]
   };
   for (const k in MODEL) for (const f of MODEL[k]) f.n = V3.norm(V3.cross(V3.sub(f.p[1], f.p[0]), V3.sub(f.p[2], f.p[0])));
   const rot = (e) => { const [a, b, c] = e, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cc = Math.cos(c), sc = Math.sin(c); return p => { let [x, y, z] = p, t; t = x * cc - y * sc; y = x * sc + y * cc; x = t; t = y * ca - z * sa; z = y * sa + z * ca; y = t; t = x * cb + z * sb; z = -x * sb + z * cb; x = t; return [x, y, z]; }; };
@@ -554,9 +577,9 @@ const Art = (() => {
   }
   // shells are modelled once, then used as sprites. Standing, lying, and turned to the dark
   const shells = {};
-  function makeShells() { for (const k of ['live', 'blank', 'dark']) for (const pose of ['up', 'lie']) { const c = canvas(W, 60); model(c.g, k, pose === 'up' ? { h: 60, at: [0, 0, 26], turn: [-0.35, 0, 1.5708], f: 118, cx: 20, cy: 30, lit: 1.25 } : { h: 60, at: [0, 0, 26], turn: [-0.5, 0.35, 0.12], f: 66, cx: 20, cy: 30, lit: 1.1 }); const o = canvas(40, 60); o.g.drawImage(c.c, 0, 0);
+  function makeShells() { for (const k of ['live', 'blank', 'dark', 'hidden']) for (const pose of ['up', 'lie']) { const c = canvas(W, 60); model(c.g, k, pose === 'up' ? { h: 60, at: [0, 0, 26], turn: [-0.35, 0, 1.5708], f: 118, cx: 20, cy: 30, lit: 1.25 } : { h: 60, at: [0, 0, 26], turn: [-0.5, 0.35, 0.12], f: 66, cx: 20, cy: 30, lit: 1.1 }); const o = canvas(40, 60); o.g.drawImage(c.c, 0, 0);
     // symbols, so colour is never the only difference: a spike for live, a ring for blank
-    if (pose === 'up') { if (k === 'live') { o.g.fillStyle = C.bone; for (let i = 0; i < 6; i++) o.g.fillRect(20 - (i >> 1), 20 + i, (i >> 1) * 2 + 1, 1); } if (k === 'blank') { o.g.fillStyle = C.ink; for (const [x, y, w, h] of [[18, 25, 4, 1], [18, 30, 4, 1], [17, 26, 1, 4], [22, 26, 1, 4]]) o.g.fillRect(x, y, w, h); } } shells[k + pose] = o.c; } }
+    if (pose === 'up') { if (k === 'live') { o.g.fillStyle = C.bone; for (let i = 0; i < 6; i++) o.g.fillRect(20 - (i >> 1), 20 + i, (i >> 1) * 2 + 1, 1); } if (k === 'blank') { o.g.fillStyle = C.ink; for (const [x, y, w, h] of [[18, 25, 4, 1], [18, 30, 4, 1], [17, 26, 1, 4], [22, 26, 1, 4]]) o.g.fillRect(x, y, w, h); } if (k === 'hidden') { type(o.g, '?', 18, 21, '#070908'); type(o.g, '?', 17, 20, C.bone); } } shells[k + pose] = o.c; } }
 
   /* ---------- the last pass ---------- */
   function screen(cv) {
@@ -697,7 +720,7 @@ function blown(k, x, y, a, i) { const b = V.blow; if (!b || b.side !== +k || i <
 function smoke(s) { const b = V.blow; if (!b) return; const k = String(b.side), a = ATLAS['fuse' + k], st = 76 / s.max, x0 = k === '1' ? 93 : 16, y = k === '1' ? D + 8 : CON + 12; for (let i = b.i; i < b.i + b.n; i++) blown(k, x0 + st * (i + 0.5) - a[2] / 2, y, a, i); }
 function console_(s, t) {
   const me = s.p[0], y = CON - 320, d = V.load ? null : s.toDrop; put(g, 'bank0', 1, y + 326); fuses('0', 16, y + 332, 76, me.fuses, s.max);
-  put(g, 'console', ATLAS.console[4], y + ATLAS.console[5]); const now = d ? 5 - d : 0; if (!d) Art.led(g, '--/04', 114, y + 338, 9, 14, C.warn); else if (now !== 4 || Math.floor(t * 3.2) % 4) Art.led(g, String(now).padStart(2, '0') + '/04', 114, y + 338, 9, 14, C.warn); else Art.led(g, '  /  ', 114, y + 338, 9, 14, '#5a1a14'); type(g, 'SET 0' + (s.set + 1), 143, y + 364, C.ink, { mid: 1, heavy: 1, worn: 1 });
+  put(g, 'console', ATLAS.console[4], y + ATLAS.console[5]); const of = Rules.every(s), now = d ? of + 1 - d : 0; if (!d) Art.led(g, '--/0' + of, 114, y + 338, 9, 14, C.warn); else if (now !== of || Math.floor(t * 3.2) % 4) Art.led(g, String(now).padStart(2, '0') + '/0' + of, 114, y + 338, 9, 14, C.warn); else Art.led(g, '  /  ', 114, y + 338, 9, 14, '#5a1a14'); type(g, 'SET 0' + (s.set + 1), 143, y + 364, C.ink, { mid: 1, heavy: 1, worn: 1 });
   put(g, 'dish', ATLAS.dish[4], y + ATLAS.dish[5]); [[202, 342], [219, 350], [221, 338], [204, 353], [211, 344], [212, 341], [220, 346]].slice(0, me.tokens).forEach((q, i, l) => { const c = V.coin, f = c && i >= l.length - c.n ? Math.max(0, 1 - (c.t - (i - l.length + c.n) * 0.12) * 4) : 0; if (f < 1) put(g, 'coin', q[0], y + q[1] - Math.round(f * f * 60)); }); tag(String(me.tokens), 245, y + 366);
   if (me.skip) tag('MISS TURN', 50, CON - 1);
 }
@@ -720,7 +743,7 @@ function drawer(s, t) {
 const loadY = () => Math.min(D + 78 + Math.round(MID * 0.4), CON - 56);
 function loading(t) {
   const L = V.load, n = L.list.length, st = Math.min(27, 214 / n), y0 = loadY(); if (!L.gone) L.list.forEach((k, i) => { if (i >= L.n && !L.again) return; const q = 0; let x = 152 + (i - (n - 1) / 2) * st, y = y0; if (L.rx !== undefined) { x = Math.min(x, L.rx - 4 - (i % 3) * 7); y = L.ry + D + (L.ry + D < y0 ? (i % 2) * 5 : 0); if (y < D + 6) return; } g.globalAlpha = 0.5; quad([[x - 8, y + 21], [x + 8, y + 21], [x + 16, y + 25], [x + 1, y + 26]], '#070908'); g.globalAlpha = 1; const f = Math.floor(q * 5) / 5, w = Math.round(40 * (1 - f * 0.4)); g.drawImage(Art.shells[(L.dark ? 'dark' : k) + 'up'], Math.round(x - w / 2), Math.round(y - 30 * (1 - f * 0.4)), w, Math.round(60 * (1 - f * 0.4))); });
-  if (!L.dark) { const y = Math.min(y0 + 32, CON - 37), x = 62; if (L.n >= n || L.again) { slip(x, y, 180, 40); type(g, L.c.live + ' LIVE', x + 14, y + 7, '#742925', { k: 1, heavy: 1 }); type(g, L.c.blank + ' BLANK', x + 98, y + 7, C.ink, { heavy: 1 }); if (L.go) type(g, L.again ? 'TAP TO CONTINUE.' : 'TAP TO LOAD.', x + 14, y + 20, '#742925'); } }
+  if (!L.dark) { const y = Math.min(y0 + 32, CON - 37), x = 62; if (L.n >= n || L.again) { slip(x, y, 180, 40); type(g, L.c.live + ' LIVE', x + 14, y + 7, '#742925', { k: 1, heavy: 1 }); type(g, L.c.blank + ' BLANK', x + (L.c.hidden ? 60 : 98), y + 7, C.ink, { heavy: 1 }); if (L.c.hidden) type(g, '1 HIDDEN', x + 114, y + 7, '#4b3a22', { heavy: 1 }); if (L.go) type(g, L.again ? 'TAP TO CONTINUE.' : 'TAP TO LOAD.', x + 14, y + 20, '#742925'); } }
 }
 
 /* ---------- paper ---------- */
@@ -974,7 +997,7 @@ function spots() {
   if (doc) { if (doc.tap) add('ok', 0, 0, 270, H, doc.label, doc.tap); for (const r of doc.hits) add('d-' + r.id, r.x, r.y, r.w, r.h, r.label, r.fn, null, { role: r.tick ? 'switch' : null, on: r.tick && r.tick() }); return o; }
   if (mode === 'title' && !V.tear) { ['Continue', 'New Game', 'How to Play', 'Settings'].forEach((n, i) => { if (i || store.match) add('t-' + i, 28, ROWY[i] + T.y - 18, 206, 36, i ? n : `Continue. Set ${store.match.s.set + 1}, ${Mind.LEVELS[store.match.s.level].name}`, () => menu(i), null, { row: i }); }); return o; }
   if (mode !== 'game' || !G) return o; const s = G.s;
-  if (V.load && V.load.go) add('load', 0, D - 20, 270, H - D + 20, `${V.load.c.live} live, ${V.load.c.blank} blank. Tap to ${V.load.again ? 'continue' : 'load'}`, V.load.go);
+  if (V.load && V.load.go) add('load', 0, D - 20, 270, H - D + 20, `${V.load.c.live} live, ${V.load.c.blank} blank${V.load.c.hidden ? ', 1 hidden' : ''}. Tap to ${V.load.again ? 'continue' : 'load'}`, V.load.go);
   if (myGo()) {
     if (inHand === 'gun') {
       if (!G.pull) add('down', 0, D + 20, 270, H - D - 20, 'Put the gun down', G.gate ? () => {} : putDown);
@@ -1052,9 +1075,12 @@ const refit = () => { const d = docs[docs.length - 1]; if (d) { const t = d.t0, 
 const sheet = (items, o) => new Promise(r => { const it = [...items]; if (!(o && o.quiet)) it.push(['gap', 6], ['p', o && o.go || 'Tap to go on.', '#742925']); open({ items: () => it, print: true, label: it.map(q => [q[1], q[2]].filter(v => typeof v === 'string' && v[0] !== '#').join(' ')).join(' '), tap: () => { docs.pop(); Sound.paper(); place(); r(); }, ...o }); });
 const setMute = m => { store.muted = m; Sound.mute(m); save(); };
 
+// the one new rule each later set brings
+const TWISTS = ['', 'New: one shell in every load is face down. It is live or blank, 50/50.', 'New: the Drop comes every 3rd shot, not every 4th.'];
 const PAGES = [
-  ['Rules', 'Tap the shotgun to pick it up. Tap the desk to put it down.', '', 'FIRE: hold on Volker. Live: he loses 1 fuse. Blank: nothing. The turn passes.', '', 'FACE IT: hold on his open hand. He fires at you. Live: you lose 1 fuse and the turn passes. Blank: you get 1 Token and go again.', '', 'Lose all your fuses and you lose the set. Win 3 sets: 4, 5, then 6 fuses each. On Warm-up a lost set is replayed. On Peak time and Closing you go back to set 1.'],
-  ['Shells', 'Each load is 4 to 8 shells, with at least 1 live and 1 blank. You see the counts, not the order. Tap to load.', '', 'Red with a spike: live.', 'Pale with a ring: blank.', '', 'THE DROP: every 4th shot. Live does 2 damage. A blank you face pays 2 Tokens. The counter shows 04/04 when the next shot is the Drop.', '', 'If only blanks are left when someone faces it, the rest are fired in one go.'],
+  ['Rules', 'Tap the shotgun to pick it up. Tap the desk to put it down.', '', 'FIRE: hold on Volker. Live: he loses 1 fuse. Blank: nothing. The turn passes.', '', 'FACE IT: hold on his open hand. He fires at you. Live: you lose 1 fuse and the turn passes. Blank: you get 1 Token and go again.', '', 'Lose all your fuses and you lose the set. Win 3 sets.'],
+  ['Sets', 'Set 1: 4 fuses each.', '', 'Set 2: 5 fuses each. One shell in every load is face down. It is live or blank, 50/50.', '', 'Set 3: 6 fuses each. The Drop comes every 3rd shot.', '', 'Lose a set on Warm-up and you replay it. On Peak time and Closing you go back to set 1.'],
+  ['Shells', 'Each load is 4 to 8 shells, with at least 1 live and 1 blank. You see the counts, not the order. Tap to load.', '', 'Red with a spike: live.', 'Pale with a ring: blank.', '', 'THE DROP: every 4th shot. Live does 2 damage. A blank you face pays 2 Tokens. The red counter flashes when the next shot is the Drop.', '', 'If only blanks are left when someone faces it, the rest are fired in one go.'],
   ['Tools', 'You start a set with 2 Tokens. Both players get 3 more at each reload.', '', 'Tap a tool to read it. Hold it to pay and use it. Each tool works once per load. Using one does not end your turn.', '', ...['mic', 'cue'].map(i => `${Rules.TOOLS[i].name.toUpperCase()} (${Rules.TOOLS[i].cost}): ${Rules.TOOLS[i].text}`)],
   ['Tools', ...['guest', 'rewind', 'black'].flatMap(i => [`${Rules.TOOLS[i].name.toUpperCase()} (${Rules.TOOLS[i].cost}): ${Rules.TOOLS[i].text}`, ''])],
   ['Volker', 'He has the same tools and Tokens. He counts shells. He does not know the order.', '', 'His posture shows what he would do next:', '', 'Leaning in: fire.', 'Head tilted: face it.', 'Hands apart, tapping: the Drop is close.']
@@ -1108,6 +1134,7 @@ function begin(saved) {
   cancelAll(); mode = 'game'; Sound.setScene('game');
   if (saved) G = Object.assign({ gate: null, pull: false, tutorial: false, from: 0 }, JSON.parse(JSON.stringify(saved)));
   else G = { pull: false, s: Rules.newMatch((rnd() * 2 ** 31) | 0, store.level), changes: [], prints: [], seen: [], near: 0, begun: false, gate: null, tutorial: false, from: 0 };
+  G.s.toDrop = Math.min(G.s.toDrop, Rules.every(G.s)); // saves from before set 3 had its own Drop
   G.prints = G.prints.filter(p => p.length === 3); // saves from before the room was rebuilt
   clearStage(); V.near = G.near; layout(); sync(); play(!!saved);
 }
@@ -1115,14 +1142,14 @@ async function play(resumed) {
   const s = G.s;
   for (;;) {
     if (s.setOver) { if (await endSet()) return; continue; }
-    if (!G.begun) { V.near = G.near = s.set === 2 ? 0.05 : 0; V.pose = 'still'; V.gun = 'desk'; V.gy = 1; sync(); say(''); await sheet([['h', 'Set 0' + (s.set + 1)], ['kv', 'Fuses each', String(s.max)], ['kv', 'First turn', s.turn ? 'Volker' : 'You'], ['gap', 2]], { go: 'Tap to start.' }); G.begun = true; G.from = s.shots; saveMatch(); await wait(500); }
-    if (!s.mag.length) { await loadGun(); continue; }
+    if (!G.begun) { V.near = G.near = s.set === 2 ? 0.05 : 0; V.pose = 'still'; V.gun = 'desk'; V.gy = 1; sync(); say(''); await sheet([['h', 'Set 0' + (s.set + 1)], ['kv', 'Fuses each', String(s.max)], ['kv', 'First turn', s.turn ? 'Volker' : 'You'], ...(TWISTS[s.set] ? [['gap', 4], ['p', TWISTS[s.set]]] : []), ['gap', 2]], { go: 'Tap to start.' }); G.begun = true; G.from = s.shots; saveMatch(); await wait(500); }
+    if (!s.mag.length) { resumed = false; await loadGun(); continue; }
     if (resumed) { resumed = false; await showLoad(s.loaded, true); }
     if (s.turn === 0) await myTurn(); else await hisTurn();
   }
 }
 async function showLoad(c, again) {
-  const list = Array.from({ length: c.live + c.blank }, (_, i) => i < c.live ? 'live' : 'blank'), g0 = V.gun; V.gun = 'his'; V.load = { list, c, dark: false, n: again ? G.s.mag.length : 0, again }; place(); say('');
+  const list = Array.from({ length: c.live + c.blank + (c.hidden || 0) }, (_, i) => i < c.live ? 'live' : i < c.live + c.blank ? 'blank' : 'hidden'), g0 = V.gun; V.gun = 'his'; V.load = { list, c, dark: false, n: again ? G.s.mag.length : 0, again }; place(); say('');
   if (!again) for (let i = 0; i < list.length; i++) { V.load.n = i + 1; Sound.shell(); vib(6); await wait(75); }
   await new Promise(go => { V.load.go = () => { V.load.go = null; Sound.tick(); vib(10); place(); later(0, go); }; place(); });
   if (!again) { V.load.dark = true; Sound.relay(); await wait(200); await rake(V.load); await shuffle(list.length); }

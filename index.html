@@ -10,7 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Closing Set">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="apple-touch-icon" href="icon-180.png?v=701c42390872">
+<link rel="apple-touch-icon" href="icon-180.png?v=2761a3d91401">
 <link rel="manifest" href="manifest.webmanifest">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 <style>
@@ -953,7 +953,7 @@ function drawItem() { const i = A.item; if (!i) return; const x = i.x, y = D + i
    FRIENDS. The other phone, by way of the server, which holds the shells and runs the rules.
    Things that happened arrive as events and are played out one at a time, each phone at its own pace.
    ============================================================ */
-const SERVER = ''; // set by build.js from server/address.txt. Empty: no friend matches in this copy
+const SERVER = 'https://closing-set.closing-set.workers.dev'; // set by build.js from server/address.txt. Empty: no friend matches in this copy
 const Net = { ws: null, code: null, key: null, n: -1, q: [], hook: null, due: 0, rival: true, watch: false, open: false, shown: 0, pend: null, fails: 0, again: 0, left: false, over: false, ping: 0, told: '' };
 const rv = t => t.replace(/Volker/g, (m, i) => i === 0 || /[.] $/.test(t.slice(0, i)) ? 'Your rival' : 'your rival').replace(/\bhis next\b/g, 'their next').replace(/\bhis turn\b/g, 'their turn');
 const arrived = () => new Promise(r => { if (Net.q.length) r(); else Net.hook = r; });
